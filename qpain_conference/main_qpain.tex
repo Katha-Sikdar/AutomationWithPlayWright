@@ -1,6 +1,7 @@
 %% ============================================================================
 %%  It Is Not the Signature: A Hidden Key-Parse Cost in JSON Web Token
 %%  Validation -- conference version for QPAIN (IEEE, max. 6 pages)
+%%  ANONYMIZED SUBMISSION for double-blind review
 %%
 %%  Condensed from the journal manuscript. EVERY measured value is still a
 %%  macro from keypath_macros.tex / revision_macros.tex / review_macros.tex
@@ -81,32 +82,11 @@
 \title{It Is Not the Signature: A Hidden Key-Parse Cost\\
 in JSON Web Token Validation}
 
-\author{
-\IEEEauthorblockN{Jannatul Ferdous Katha}
-\IEEEauthorblockA{\textit{Dept.\ of CSE, BUP, Dhaka, Bangladesh}\\
-\textit{ELITE Research Lab, NY, USA}\\
-ferdous.katha@elitelab.ai}
-\and
-\IEEEauthorblockN{Tasmia Tahmid Prova}
-\IEEEauthorblockA{\textit{Dept.\ of CSE, BUBT, Dhaka, Bangladesh}\\
-\textit{ELITE Research Lab, NY, USA}\\
-tasmia.prova@elitelab.ai}
-\and
-\IEEEauthorblockN{Md Kishor Morol}
-\IEEEauthorblockA{\textit{ELITE Research Lab}\\
-Queens, NY, USA\\
-kishormorol@ieee.org}
-\and
-\IEEEauthorblockN{Tze Hui Liew\textsuperscript{*}}
-\IEEEauthorblockA{\textit{Faculty of IST, Multimedia University}\\
-Melaka, Malaysia\\
-thliew@mmu.edu.my}
-\and
-\IEEEauthorblockN{Dip Nandi}
-\IEEEauthorblockA{\textit{Dept.\ of CS, AIUB, Dhaka, Bangladesh}\\
-\textit{ELITE Research Lab, NY, USA}\\
-dip.nandi@aiub.edu}
-}
+%% DOUBLE-BLIND: author names, affiliations, acknowledgments, upstream issue
+%% numbers and replication-package links are withheld. Restore them from the
+%% camera-ready version after acceptance.
+\author{\IEEEauthorblockN{Anonymous Author(s)}
+\IEEEauthorblockA{\textit{Affiliation withheld for double-blind review}}}
 
 \maketitle
 
@@ -180,8 +160,8 @@ of its magnitude to the OpenSSL release, by reissuing the parse from C against
 via cgroup CPU accounting, and a call-site survey; (iv)~a comparison of seven
 JWT libraries in four languages and a detector-based survey of npm packages;
 and (v)~two fixes that pass the library's full test suite, one of which
-removes the parse for every token. All values are generated from the public
-replication package~\cite{artifact2026}.
+removes the parse for every token. All values are generated from an anonymized
+replication package.
 
 %% ============================================================================
 \section{Background and Related Work}\label{sec:related}
@@ -556,8 +536,8 @@ parse (\SampleBuffer{} sampled call sites do so).
 
 \textbf{Upstream.} An earlier issue reported HS256 verification in 9.x 34
 times slower than 8.5.1 on OpenSSL~3.0 with no diagnosed cause. We reported the
-mechanism (\texttt{auth0/node-jsonwebtoken} issue~1046), and a pull request
-(1047) dispatching on the form of the key material was opened. As of
+mechanism to the maintainers, and a pull request dispatching on the form of
+the key material was opened (references withheld for review). As of
 \StatusDate{} it had not been merged and no release after 9.0.3 existed.
 
 %% ============================================================================
@@ -632,14 +612,12 @@ which they can change. Future work includes bisecting OpenSSL between 3.0 and
 
 \section*{Data Availability}
 All measurements, code and scripts that generate every value in this paper
-are openly available under the MIT licence at
-\url{https://doi.org/10.5281/zenodo.23011153}~\cite{artifact2026}.
+are available in an anonymized replication package, which will be made public
+under the MIT licence upon acceptance (link withheld for double-blind review).
 
-\section*{Acknowledgment}
-The authors thank ELITE Research Lab for computational resources and support.
+\section*{Use of Generative AI}
 Generative AI tools were used to improve language; the authors reviewed all
 content and take full responsibility for it.
-\textsuperscript{*}Corresponding author: Tze Hui Liew (thliew@mmu.edu.my).
 
 \bibliographystyle{IEEEtran}
 {\footnotesize

@@ -1,0 +1,648 @@
+%% ============================================================================
+%%  It Is Not the Signature: A Hidden Key-Parse Cost in JSON Web Token
+%%  Validation -- conference version for QPAIN (IEEE, max. 6 pages)
+%%
+%%  Condensed from the journal manuscript. EVERY measured value is still a
+%%  macro from keypath_macros.tex / revision_macros.tex / review_macros.tex
+%%  (copy those three files and the figures/ folder next to this file).
+%%
+%%  BUILD (Overleaf: compiler pdfLaTeX, main document main_qpain.tex)
+%%      latexmk -pdf main_qpain.tex
+%% ============================================================================
+
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\IfFileExists{microtype.sty}{\usepackage{microtype}}{}
+
+\graphicspath{{figures/}}
+
+\input{keypath_macros}
+\input{revision_macros}
+\input{review_macros}
+\newcommand{\StatusDate}{30 September 2026}
+
+\newcommand{\LibraryName}{\texttt{jsonwebtoken}}
+\newcommand{\LibraryVersion}{version~9.0.3}
+\newcommand{\LibraryTag}{tag~v9.0.3}
+\newcommand{\CodeFileLines}{verify.js, lines 120--130}
+\newcommand{\CodeFirstLine}{120}
+
+%% ---------------------------------------------------------------------------
+\lstdefinelanguage{JavaScriptX}{
+  keywords={typeof, new, true, false, catch, function, return, null, switch,
+            var, if, in, while, do, else, case, break, const, let, try, throw},
+  ndkeywords={class, export, import, this, require, module},
+  sensitive=true,
+  comment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]',
+  morestring=[b]"
+}
+\lstset{
+  language=JavaScriptX,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\bfseries,
+  commentstyle=\itshape\color[HTML]{52514E},
+  stringstyle=\color[HTML]{1B6E4A},
+  numbers=left,
+  numberstyle=\tiny\color[HTML]{8A8984},
+  numbersep=4pt,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color[HTML]{C9C8C3},
+  framesep=2pt,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=1.2em,
+  aboveskip=2pt,
+  belowskip=2pt,
+}
+
+\emergencystretch=2em
+\hyphenation{
+  micro-ser-vices micro-ser-vice micro-bench-mark cryp-to-graph-ic
+  au-then-ti-ca-tion va-li-da-tion con-fig-u-ra-tion im-ple-men-ta-tion
+  side-car pre-parsed re-pro-duc-i-ble mea-sure-ment
+}
+
+\begin{document}
+
+\title{It Is Not the Signature: A Hidden Key-Parse Cost\\
+in JSON Web Token Validation}
+
+\author{
+\IEEEauthorblockN{Jannatul Ferdous Katha}
+\IEEEauthorblockA{\textit{Dept.\ of CSE, BUP, Dhaka, Bangladesh}\\
+\textit{ELITE Research Lab, NY, USA}\\
+ferdous.katha@elitelab.ai}
+\and
+\IEEEauthorblockN{Tasmia Tahmid Prova}
+\IEEEauthorblockA{\textit{Dept.\ of CSE, BUBT, Dhaka, Bangladesh}\\
+\textit{ELITE Research Lab, NY, USA}\\
+tasmia.prova@elitelab.ai}
+\and
+\IEEEauthorblockN{Md Kishor Morol}
+\IEEEauthorblockA{\textit{ELITE Research Lab}\\
+Queens, NY, USA\\
+kishormorol@ieee.org}
+\and
+\IEEEauthorblockN{Tze Hui Liew\textsuperscript{*}}
+\IEEEauthorblockA{\textit{Faculty of IST, Multimedia University}\\
+Melaka, Malaysia\\
+thliew@mmu.edu.my}
+\and
+\IEEEauthorblockN{Dip Nandi}
+\IEEEauthorblockA{\textit{Dept.\ of CS, AIUB, Dhaka, Bangladesh}\\
+\textit{ELITE Research Lab, NY, USA}\\
+dip.nandi@aiub.edu}
+}
+
+\maketitle
+
+\begin{abstract}
+The per-request cost of JSON Web Token (JWT) validation is routinely
+attributed to cryptography. We test that assumption in \LibraryName{}, a
+widely used Node.js library. The signature primitive is
+\HostHmacString~$\mu$s of a \HostJwtString~$\mu$s validation, while
+\HostProbeThrows~$\mu$s (\HostProbeShareOfCall\%) is a \emph{discarded
+parse}: a string secret is first offered to the asymmetric key parser and is
+resolved only after that parse fails. Its price is set by a transitive
+dependency, the OpenSSL release beneath the runtime: issued from C, the same
+calls cost \CFullVThreeZeroSixteen~$\mu$s on OpenSSL
+\CVersionLiteralVThreeZeroSixteen{} and \CFullVThreeFiveEight~$\mu$s on
+\CVersionLiteralVThreeFiveEight. Ubuntu 24.04's packaged Node.js still pays
+\DistroUbuntuPenalty~$\mu$s per validation, and in a containerised service
+validation was \AbCpuShareOfRequestPct\% of application CPU per request. Of
+seven JWT libraries in four languages only this one uses a failing parse. The
+parse arrived with a key-confusion security fix, so removing it naively fails
+the library's own tests; a fix that dispatches on the key material alone
+passes the full suite on four runtimes and removes the parse for every token,
+forged ones included.
+\end{abstract}
+
+\begin{IEEEkeywords}
+JSON Web Token, performance analysis, OpenSSL, authentication, microservices,
+software security
+\end{IEEEkeywords}
+
+%% ============================================================================
+\section{Introduction}\label{sec:intro}
+
+Performance engineering depends on attributing cost correctly. Studies of
+performance bugs find that many stem from inefficient library usage and
+avoidable redundant work, and that fixes are small once the cause is
+located~\cite{jin2012understanding,selakovic2016performance}. We report such a
+case on a path that runs on every request of many networked services: the
+validation of JSON Web Tokens (JWTs)~\cite{rfc7519}.
+
+The usual reasoning is that validating a token means verifying a signature,
+that cryptography is expensive, and that the cost should therefore be moved to
+a sidecar proxy, a gateway or dedicated hardware. Coarfa et
+al.~\cite{coarfa2006performance} tested this assumption one layer down and
+found RSA a minority of TLS server cost. We test it at the application layer,
+in \LibraryName{}, and find it wrong. A second natural explanation, that the
+secret string is converted into a key object on every call, fails too: the
+conversion costs \HostCreateSecretKey~$\mu$s.
+
+The actual mechanism is a control-flow accident (Fig.~\ref{fig:codepath}).
+Given a secret that is not already a key object, the library calls
+\texttt{createPublicKey()} first and falls back to \texttt{createSecretKey()}
+in the exception handler. For an HMAC secret the first call cannot succeed, so
+every validation constructs and discards an OpenSSL parse failure. Its price
+depends by more than an order of magnitude on the OpenSSL release: tens of
+microseconds on 3.2 and later, hundreds on the 3.0 series, which is still the
+system OpenSSL of long-term-support distributions and of many pinned container
+images~\cite{zerouali2019outdated}. Worse, the obvious fix is unsafe: the
+block entered the library with the fix for an RSA-to-HMAC key-confusion
+vulnerability~\cite{auth0bulletin2022}, and the key-type checks of that fix
+read the key object it produces.
+
+We answer five research questions: \textbf{RQ1} where the per-request cost
+goes; \textbf{RQ2} what governs its magnitude; \textbf{RQ3} whether it matters
+in a running service and how common the avoiding pattern is; \textbf{RQ4}
+whether it is a property of one library or of a design choice; and
+\textbf{RQ5} whether it can be removed without weakening the key-confusion
+defence. Our contributions are (i)~a decomposition of the validation call that
+locates its dominant component in a discarded parse; (ii)~a causal attribution
+of its magnitude to the OpenSSL release, by reissuing the parse from C against
+\CProbeVersionCount{} releases; (iii)~corroboration in a containerised service
+via cgroup CPU accounting, and a call-site survey; (iv)~a comparison of seven
+JWT libraries in four languages and a detector-based survey of npm packages;
+and (v)~two fixes that pass the library's full test suite, one of which
+removes the parse for every token. All values are generated from the public
+replication package~\cite{artifact2026}.
+
+%% ============================================================================
+\section{Background and Related Work}\label{sec:related}
+
+A JWT carries a header, a payload and a signature over both~\cite{rfc7519}.
+Validating it means decoding two segments, \emph{resolving key material} into a
+form the cryptographic library accepts, and verifying the signature. The
+middle step is the subject of this paper and is usually left implicit.
+
+\textbf{Performance.} Measurement of security enforcement in microservices
+concentrates on transport and proxy layers~\cite{zhu2023dissecting}, and
+cryptographic performance work on the primitive or the protocol
+exchange~\cite{naser2020performance,sikeridis2020assessing}. Jin et
+al.~\cite{jin2012understanding} identify skippable function calls as a
+recurring performance-bug pattern; Selakovic and
+Pradel~\cite{selakovic2016performance,selakovic2017actionable} find
+inefficient API usage a leading cause in JavaScript and target the order in
+which conditions are evaluated, the axis on which this defect lives.
+Exceptions are costly in managed runtimes~\cite{ogasawara2006edo}, and
+handlers that discard what they catch are common~\cite{cabral2007exception}.
+On Node.js's single event loop one slow synchronous handler delays every other
+client~\cite{davis2018sense,staicu2018freezing}. Maintainers of a major
+downstream library report that key loading regressed in
+OpenSSL~3~\cite{pyca2026stateofopenssl}; we supply a controlled measurement for
+one path. Our protocol follows managed-runtime benchmarking
+guidance~\cite{georges2007statistically,costa2021wrong,laaber2019cloud}, and
+the attribution we overturn has the structure Mytkowicz et
+al.~\cite{mytkowicz2009wrong} warn about: an unrecorded second variable.
+
+\textbf{Security.} Security analyses of JWT libraries consistently find
+key-handling defects, key confusion among
+them~\cite{detering2017jose,xu2023jwtkey,yang2026tokentimebomb}, and RFC
+8725~\cite{rfc8725} codifies the resulting practice. Cryptographic misuse
+research treats hard-to-use APIs as a security
+concern~\cite{lazar2014why,nadi2016jumping,kruger2018crysl}. Our case differs:
+the interface admits a use that is \emph{correct} but costly for a reason
+invisible at the call site, and the costly code is the code a security check
+depends on. We found no peer-reviewed study of performance regressions across
+OpenSSL~3.x, nor one tracing the chain from base image to bundled library to
+application performance.
+
+%% ============================================================================
+\section{Methodology}\label{sec:method}
+
+\textbf{Testbed.} Primary measurements ran on an Apple M4 laptop (arm64,
+macOS) under Node.js~v26.6.0 linked to Homebrew OpenSSL
+\HostOpensslInferred{} (\emph{the host}). Container measurements ran in Docker
+Desktop's single-node Kubernetes (v1.32.2). Two x86\_64 cloud VMs (VM~A,
+VM~B) were used for the C probe, the exception baseline, the cross-library
+comparison, the distribution study and the fix evaluation; across machines we
+compare only orderings and ratios~\cite{laaber2019cloud}.
+
+\textbf{Protocol.} The unit of measurement is one operating-system process.
+Each process runs a warmup and a fixed number of timed iterations of one
+condition and contributes its median; we report medians of per-process medians
+with 95\% percentile bootstrap intervals (\BootstrapResamples{}
+resamples)~\cite{georges2007statistically}. Conditions are interleaved within
+each round, and differences are medians of per-round paired differences. The
+largest between-process coefficient of variation on the host is
+\HostCvMax\%.
+
+\textbf{Instruments.} (1)~\emph{Decomposition}: each operation of
+\texttt{jwt.verify()} timed in isolation (\HostInvocations{} processes of
+\HostCallsPerInvocation{} calls). (2)~\emph{Runtime matrix}: four container
+images spanning two OpenSSL series and three V8 versions. (3)~\emph{C probe}:
+the OpenSSL calls \texttt{createPublicKey()} makes for an HMAC secret,
+reproduced in C and compiled against \CProbeVersionCount{} OpenSSL releases
+(\CProbeVersionFirst--\CProbeVersionLast) built identically from source.
+(4)~\emph{Exception baseline}: an \texttt{Error} of Node's exact shape thrown
+from \ExcDepth{} frames with no OpenSSL call. (5)~\emph{In-situ}: an Express
+service (\LibraryName{} 9.0.3, \texttt{node:18-alpine}, Istio sidecar)
+measured by histogram and by cgroup CPU in an enabled/disabled A/B.
+(6)~\emph{Other libraries}: six further libraries timed with a raw and a
+pre-parsed secret. (7)~\emph{Surveys} of call sites and of npm packages.
+(8)~\emph{Fix evaluation}: the library's test suite, an equivalence harness and
+forged-token timings.
+
+\begin{figure}[!t]
+\lstinputlisting[firstnumber=\CodeFirstLine]{figures/codepath_excerpt.js}
+\caption{Key resolution in \LibraryName{} \LibraryVersion{}
+(\texttt{\CodeFileLines}). For an HMAC secret given as a string, the outer
+\texttt{try} can never succeed: the asymmetric parse is attempted and
+discarded on every validation.}
+\label{fig:codepath}
+\end{figure}
+
+%% ============================================================================
+\section{RQ1: Where the Cost Goes}\label{sec:rq1}
+
+\begin{table}[!t]
+\caption{Cost of each operation in the validation path (host, $\mu$s).
+Medians of per-process medians over \HostInvocations{} processes; 95\%
+bootstrap intervals (indicative).}
+\label{tab:host}
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Operation & Median & 95\% interval \\
+\midrule
+\texttt{verify()}, string secret   & \HostJwtString      & [\HostJwtStringCiLo, \HostJwtStringCiHi] \\
+\textbf{discarded asym.\ parse}    & \textbf{\HostProbeThrows} & [\HostProbeThrowsCiLo, \HostProbeThrowsCiHi] \\
+successful asym.\ parse            & \HostProbeSucceeds  & [\HostProbeSucceedsCiLo, \HostProbeSucceedsCiHi] \\
+\texttt{verify()}, pre-parsed key  & \HostJwtPreparsed   & [\HostJwtPreparsedCiLo, \HostJwtPreparsedCiHi] \\
+HMAC, string key                   & \HostHmacString     & [\HostHmacStringCiLo, \HostHmacStringCiHi] \\
+HMAC, pre-parsed key               & \HostHmacKeyObject  & [\HostHmacKeyObjectCiLo, \HostHmacKeyObjectCiHi] \\
+structural decode                  & \HostDecodeOnly     & [\HostDecodeOnlyCiLo, \HostDecodeOnlyCiHi] \\
+symmetric key constructor          & \HostCreateSecretKey & [\HostCreateSecretKeyCiLo, \HostCreateSecretKeyCiHi] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:host} gives each operation. The signature primitive costs
+\HostHmacString~$\mu$s of a \HostJwtString~$\mu$s call, and the symmetric key
+constructor \HostCreateSecretKey~$\mu$s. The discarded parse that precedes it
+costs \HostProbeThrows~$\mu$s, \HostProbeShareOfCall\% of the call and its
+largest single component. Supplying a pre-parsed key reduces the call by
+\HostStringPenalty~$\mu$s [\HostStringPenaltyCiLo, \HostStringPenaltyCiHi]. A
+\emph{successful} asymmetric parse costs \HostProbeSucceeds~$\mu$s: the RSA
+path's parse is useful work, the HMAC path's is waste. The parse and the
+conversion explain \DecompExplainedPct\% of the string penalty; the
+\DecompResidual~$\mu$s residual is unattributed.
+
+\textbf{What the parse is made of.} On VM~A, across six official runtimes, the
+C parse alone matches the in-Node probe to within a few percent on every
+OpenSSL~3.0 runtime (\RtEighteenDecompCPct\% of it under Node
+\RtEighteenLiteral); the V8 exception is small and nearly constant, about
+\RtEighteenExcNodeLike~$\mu$s (\RtEighteenDecompExcPct\%). Only where
+OpenSSL~3.5 makes the parse cheap are the parts comparable (under Node
+\RtTwentySixLiteral: parse \RtTwentySixDecompCPct\%, exception
+\RtTwentySixDecompExcPct\%, binding \RtTwentySixDecompLeftoverPct\%). The
+component is a discarded \emph{parse}, not an exception cost.
+
+\textbf{Cross-check.} V8's sampling profiler attributes a median
+\ProfHostPct\% of self time to the asymmetric key parse on the host
+(\ProfEighteenPct\% under Node \NodeEighteenNodeMajor), and the frame is absent
+from the pre-parsed path. Differencing and profiling measure different
+quantities~\cite{mytkowicz2010profilers}; they agree on which component
+dominates, and we rely on that ordering. On x86\_64 the ordering holds: the
+parse is \XhProbeThrows~$\mu$s of a \XhJwtString~$\mu$s call
+(\XhProbeShareOfCall\%).
+
+%% ============================================================================
+\section{RQ2: What Governs the Magnitude}\label{sec:rq2}
+
+\textbf{Runtime matrix.} Holding containerisation constant and varying the
+runtime, the discarded parse spans \SpanProbeThrows$\times$ across four images
+while pre-parsed validation spans only \SpanJwtPreparsed$\times$. Node
+\NodeEighteenNodeMajor{} and Node \NodeTwentyNodeMajor{} have different V8
+major versions but share OpenSSL~\NodeEighteenOpensslSeries, and both pay
+\NodeEighteenProbeThrows--\NodeTwentyProbeThrows~$\mu$s: within a series the
+engine does not move the cost. A successful parse moves with the failing one
+(\SpanProbeSucceeds$\times$), so the effect concerns key parsing in general.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{fig_openssl_releases.pdf}
+\caption{The failed parse of an HMAC secret issued from C, with no JavaScript
+engine, against \CProbeVersionCount{} OpenSSL releases built identically,
+beside a successful RSA-2048 public-key parse. Intervals over
+\CProbeInvocations{} processes are narrower than the markers.}
+\label{fig:openssl}
+\end{figure}
+
+\textbf{Caused by OpenSSL.} In plain C, with nothing else varying, the failure
+costs \CFullVThreeZeroSixteen~$\mu$s on OpenSSL
+\CVersionLiteralVThreeZeroSixteen{} and \CFullVThreeFiveEight~$\mu$s on
+\CVersionLiteralVThreeFiveEight, a ratio of \CFullRatioOldNew{}
+[\CFullRatioOldNewCiLo, \CFullRatioOldNewCiHi] (Fig.~\ref{fig:openssl}).
+Almost all of it is the private-key parse (\CPrivateShareVThreeZeroSixteen\%),
+where OpenSSL~3 hands the input to its provider-based decoders. The cost falls
+in two steps, to \CFullVThreeOneEight~$\mu$s in
+\CVersionLiteralVThreeOneEight{} and \CFullVThreeTwoSix~$\mu$s in
+\CVersionLiteralVThreeTwoSix, and is flat thereafter. The engine is excluded
+from the other direction too: Node \RtTwentyThreeLiteral{} pairs a newer V8
+with the older OpenSSL \RtTwentyThreeOpenssl{} and pays
+\RtTwentyThreeProbe~$\mu$s, against \RtTwentyTwoProbe~$\mu$s for Node
+\RtTwentyTwoLiteral{} with OpenSSL \RtTwentyTwoOpenssl.
+
+\begin{table}[!t]
+\caption{Distribution-packaged Node.js vs.\ official images (VM~B, $\mu$s).
+\DistroRounds{} processes of \DistroCalls{} calls per condition.
+\texttt{verify()} with a string secret under the stock library and the
+key-material fix (Sec.~\ref{sec:fix}), and with a pre-parsed key. Penalty:
+paired stock-minus-pre-parsed difference.}
+\label{tab:distro}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Runtime & OpenSSL & Discarded & Stock & Key-mat. & Pre-parsed & Penalty \\
+        &         & parse     &       & fix      &            &         \\
+\midrule
+Ubuntu 24.04 & \DistroUbuntuOpenssl{} (sys.) & \DistroUbuntuProbeThrows & \DistroUbuntuJwtString & \DistroUbuntuJwtStringKeyonly & \DistroUbuntuJwtPreparsed & \DistroUbuntuPenalty \\
+\texttt{node:18-alpine} & \DistroRefEighteenOpenssl & \DistroRefEighteenProbeThrows & \DistroRefEighteenJwtString & \DistroRefEighteenJwtStringKeyonly & \DistroRefEighteenJwtPreparsed & \DistroRefEighteenPenalty \\
+\texttt{node:26-alpine} & \DistroRefTwentySixOpenssl & \DistroRefTwentySixProbeThrows & \DistroRefTwentySixJwtString & \DistroRefTwentySixJwtStringKeyonly & \DistroRefTwentySixJwtPreparsed & \DistroRefTwentySixPenalty \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Distribution-packaged Node.js.} \label{sec:distro}The slow case is not
+confined to end-of-life images. Ubuntu 24.04 LTS packages Node.js
+\DistroUbuntuNode{} linked against the system OpenSSL \DistroUbuntuOpenssl; it
+is what \texttt{apt install nodejs} installs. There the discarded parse costs
+\DistroUbuntuProbeThrows~$\mu$s, the same order as the end-of-life
+\texttt{node:18} image and an order of magnitude above the OpenSSL~3.5 image
+(Table~\ref{tab:distro}). A string secret costs \DistroUbuntuPenalty~$\mu$s
+[\DistroUbuntuPenaltyCiLo, \DistroUbuntuPenaltyCiHi] per validation against a
+pre-parsed key. How many deployments run such a runtime we cannot say.
+
+%% ============================================================================
+\section{RQ3: In a Service, and Prevalence}\label{sec:rq3}
+
+\textbf{In-situ cost.} In the containerised service (OpenSSL~3.0, whose
+discarded parse costs \NodeEighteenProbeThrows~$\mu$s), the runtime matrix
+predicts a validation near \InsituPredictedFromMatrix~$\mu$s. Wall-clock
+histogram means across seven arrival rates were
+\InsituObservedLo--\InsituObservedHi~$\mu$s; contention inflates durations,
+so these are upper bounds. To separate work from waiting, an A/B at one
+arrival rate read processor time from cgroup accounting. Enabling validation
+raised application CPU per request from \AbCpuPerCallNone{} to
+\AbCpuPerCallJwt~$\mu$s: validation was \AbCpuShareOfRequestPct\% of the
+application's CPU per request, a factor of \AbCpuRatio. The added
+\AbCpuPerCallDelta~$\mu$s matches the \InsituPredictedFromMatrix~$\mu$s
+predicted by instruments that share no code. The sidecar's CPU did not rise,
+and the one-second samples of the two arms do not overlap (disabled at most
+\AbCpuSampleMaxNone, enabled at least \AbCpuSampleMinJwt{} millicores). The A/B
+is one pair of windows and carries no interval.
+
+\textbf{Prevalence of the avoiding pattern.} Of \SampleCallSites{} call sites
+classified across \SampleRepos{} public repositories, \SampleSitesPreparsed{}
+pass a pre-parsed key, and \SampleNoAlgorithms{} (\SampleNoAlgorithmsPct\%)
+pass no algorithm restriction. In code-search counts no cell exceeds
+\PopWorstCellPct\% of files importing the library that also mention the
+pre-parsing interface. A targeted counter-search found \AdjudicatedGenuine{}
+genuine pre-parsed call sites in \AdjudicatedGenuineProjects{} projects: the
+pattern is rare, not absent. These frames support statements about our sample
+only, not population proportions.
+
+%% ============================================================================
+\section{RQ4: One Library, or a Design Choice?}\label{sec:rq4}
+
+\begin{table}[!t]
+\caption{HS256 verification across seven JWT libraries (x86\_64, $\mu$s).
+\emph{Asym.\ first?}: given a string HMAC secret, does the library try an
+asymmetric parse. Penalty: paired string-minus-pre-parsed difference.
+\XlibInvocations{} processes of \XlibCallsPerInvocation{} calls.
+$^{a}$No string accepted; raw bytes used. $^{b}$String accepted only by a
+deprecated setter that resolves it once.}
+\label{tab:xlib}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llcrrr@{}}
+\toprule
+Library (backend) & Lang. & Asym.\ first? & String & Pre-parsed & Penalty \\
+\midrule
+\texttt{jsonwebtoken} (\XlibJsonwebtokenOldSslBackend) & JS & \textbf{yes} & \XlibJsonwebtokenOldSslString & \XlibJsonwebtokenOldSslPreparsed & \XlibJsonwebtokenOldSslPenalty \\
+\texttt{jsonwebtoken} (\XlibJsonwebtokenNewSslBackend) & JS & \textbf{yes} & \XlibJsonwebtokenNewSslString & \XlibJsonwebtokenNewSslPreparsed & \XlibJsonwebtokenNewSslPenalty \\
+\texttt{fast-jwt} (\XlibFastjwtOldSslBackend) & JS & no & \XlibFastjwtOldSslString & \XlibFastjwtOldSslPreparsed & \XlibFastjwtOldSslPenalty \\
+\texttt{fast-jwt} (\XlibFastjwtNewSslBackend) & JS & no & \XlibFastjwtNewSslString & \XlibFastjwtNewSslPreparsed & \XlibFastjwtNewSslPenalty \\
+\texttt{jose} (\XlibJoseOldSslBackend) & JS & no$^{a}$ & \XlibJoseOldSslString & \XlibJoseOldSslPreparsed & \XlibJoseOldSslPenalty \\
+\texttt{jose} (\XlibJoseNewSslBackend) & JS & no$^{a}$ & \XlibJoseNewSslString & \XlibJoseNewSslPreparsed & \XlibJoseNewSslPenalty \\
+\texttt{PyJWT} & Python & no & \XlibPyjwtString & \XlibPyjwtPreparsed & \XlibPyjwtPenalty \\
+\texttt{golang-jwt} & Go & no$^{a}$ & \XlibGolangjwtString & \XlibGolangjwtPreparsed & \XlibGolangjwtPenalty \\
+\texttt{nimbus-jose-jwt} & Java & no & \XlibNimbusString & \XlibNimbusPreparsed & \XlibNimbusPenalty \\
+\texttt{jjwt} & Java & no$^{b}$ & \XlibJjwtString & \XlibJjwtPreparsed & \XlibJjwtPenalty \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+The mechanism can be named independently: \emph{resolving key material of
+unknown type by attempting the asymmetric parse first, and treating its failure
+as the signal that the material is a shared secret}. Table~\ref{tab:xlib} tests
+whether it predicts which libraries pay. Only \LibraryName{} attempts the
+asymmetric parse. The others \emph{inspect, then dispatch} (\texttt{fast-jwt},
+\texttt{PyJWT}), \emph{refuse the ambiguous input} (\texttt{jose},
+\texttt{golang-jwt}), or \emph{type the key} (\texttt{jjwt},
+\texttt{nimbus-jose-jwt}). Of the \XlibLibCount{} libraries,
+\XlibPenaltyLibCount{} pay a measurable penalty for a raw secret:
+\LibraryName{} and \texttt{jose}, which imports raw bytes into a WebCrypto key
+per call. Under \XlibJsonwebtokenNewSslBackend{} their penalties are
+indistinguishable; under \XlibJsonwebtokenOldSslBackend{} \LibraryName{}'s
+rises to \XlibJsonwebtokenOldSslPenalty~$\mu$s, about
+\XlibJwtOverJoseOldSsl{} times \texttt{jose}'s. All seven validate the same
+token with the same primitive, so the cost follows a design choice, not JWT
+validation as such; the failing parse is the form of that choice most exposed
+to the cryptographic library underneath.
+
+\textbf{npm survey.} \label{sec:libsurvey}A detector built on a JavaScript
+parser flags every \texttt{try}/\texttt{catch} whose \texttt{try} calls a key
+parser and whose handler falls back to a different key constructor. Over
+\LibJwtInFrame{} JWT/JOSE packages and \LibCryptoInFrame{} wider cryptography
+and authentication packages (all files parsed), it flagged
+\LibJwtPkgsAnyHit{} and \LibCryptoPkgsAnyHit{} packages respectively. The one
+package is \LibraryName{} itself, at \LibJwtConfirmed{} sites: \texttt{verify()}
+and the same shape in \texttt{sign()}, where a string secret costs
+\DistroUbuntuSignPenalty~$\mu$s per call more than a pre-parsed key on Ubuntu
+24.04's Node.js. Within these frames the failing parse is a property of one
+library whose reach comes from its own adoption; the count is a lower bound,
+since the detector matches one syntactic shape.
+
+%% ============================================================================
+\section{RQ5: Removing the Cost Safely}\label{sec:security}
+
+\textbf{Threat model.} The adversary can place arbitrary bytes where the
+service expects a bearer token but does not know the shared secret. The asset
+is key-type separation: an HMAC-declaring token must never be verified against
+asymmetric key material, nor the reverse~\cite{rfc8725}. In \texttt{verify()},
+key resolution needs only a well-formed token; the algorithm list, the
+key-type checks and the signature all come later. A token that will be
+rejected therefore pays the discarded parse in full, and restricting permitted
+algorithms does not avoid it.
+
+\textbf{Provenance.} In 8.5.1 the secret is passed to the signature routine as
+given; the resolution block of Fig.~\ref{fig:codepath} first appears in 9.0.0,
+which fixed CVE-2022-23541 and CVE-2022-23539~\cite{auth0bulletin2022}. The
+checks implementing those fixes (lines 148--160) read the type of the key
+object the block produces. The parse is part of a security fix.
+
+\textbf{Two fixes and a constraint.} \label{sec:fix}The \emph{success} of the
+parse on asymmetric material is what the key-confusion check depends on.
+Removing the attempt for every string makes a PEM public key configured as a
+secret resolve as a secret, and fails \SuiteNaiveFailing{} of the library's
+key-confusion tests. Our \emph{narrow fix} skips the parse when the token
+declares an HMAC algorithm and the secret is a string with neither a PEM header
+nor a JSON object; it takes the call from \HostJwtString{} to
+\HostJwtStringSafe~$\mu$s on the host (\HostSafePatchRatio$\times$). The
+declared algorithm is, however, not needed. In Node.js a string passed to
+\texttt{createPublicKey()} is parsed as PEM, so a string with no PEM header can
+never yield a public key and the stock library always reaches
+\texttt{createSecretKey()} through the exception. The \emph{key-material fix}
+therefore dispatches on the material alone: such a string goes straight to
+\texttt{createSecretKey()}, whatever the token declares. On each of
+\SuiteVariantRuntimes{} runtimes the suite at \LibraryTag{} gives
+\SuiteVarKeyonlyPassing{} passing and \SuiteVarKeyonlyFailing{} failing under
+this fix, as under the stock library, while the naive optimisation gives
+\SuiteVarNaiveFailing{} failures. An equivalence harness over \EquivKeyKinds{}
+kinds of key material (including PEM public and private keys, PEM with leading
+whitespace, PEM in a Buffer and JWK strings) and \EquivCasesPerRuntime{}
+key/token/option combinations per runtime on \EquivRuntimes{} runtimes found
+\EquivDiffsKeyonly{} differences from the stock library. On VM~B the fix takes
+the call from \VmbJwtString{} to \VmbJwtStringKeyonly~$\mu$s, against
+\VmbJwtPreparsed~$\mu$s with a pre-parsed key.
+
+\begin{table}[!t]
+\caption{Which tokens reach the discarded parse, for a service configured with
+an HMAC secret. No row requires knowledge of the secret.}
+\label{tab:reach}
+\centering\footnotesize
+\begin{tabular}{@{}p{0.36\columnwidth}p{0.56\columnwidth}@{}}
+\toprule
+Configuration & Tokens that reach the parse \\
+\midrule
+Stock, string secret & every well-formed token, forged or genuine \\
+Narrow fix & every well-formed token declaring a non-HMAC algorithm \\
+Key-material fix & none \\
+Pre-parsed \texttt{KeyObject} & none \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{What remains reachable.} The narrow fix selects its path by the
+declared algorithm, which the token's author chooses (Table~\ref{tab:reach}).
+Timing well-formed forged tokens confirms the reading: on Ubuntu 24.04 a token
+declaring RS256 is rejected by the algorithm list, yet first costs
+\ForgedUbuntuRsString~$\mu$s under the stock library and
+\ForgedUbuntuRsSafe~$\mu$s under the narrow fix, against
+\ForgedUbuntuRsKeyonly~$\mu$s under the key-material fix and
+\ForgedUbuntuRsPreparsed~$\mu$s with a pre-parsed key. These are per-call
+microbenchmark costs; we make no claim about availability. Both fixes
+fast-path only strings, so an HMAC secret given as a Buffer still pays the
+parse (\SampleBuffer{} sampled call sites do so).
+
+\textbf{Upstream.} An earlier issue reported HS256 verification in 9.x 34
+times slower than 8.5.1 on OpenSSL~3.0 with no diagnosed cause. We reported the
+mechanism (\texttt{auth0/node-jsonwebtoken} issue~1046), and a pull request
+(1047) dispatching on the form of the key material was opened. As of
+\StatusDate{} it had not been merged and no release after 9.0.3 existed.
+
+%% ============================================================================
+\section{Implications}\label{sec:implications}
+
+\textbf{Application developers.} Pre-parse key material once at startup
+(Fig.~\ref{fig:preparse}). It removes the parse for every input, including
+forged tokens, needs no library change, and complements but does not replace
+restricting permitted algorithms~\cite{rfc8725}.
+
+\begin{figure}[!t]
+\begin{lstlisting}[numbers=none]
+const { createSecretKey } = require('node:crypto');
+const jwt = require('jsonwebtoken');
+// Once, at startup:
+const key = createSecretKey(Buffer.from(process.env.JWT_SECRET));
+// Per request:
+jwt.verify(token, key, { algorithms: ['HS256'] });
+\end{lstlisting}
+\caption{The one-line change that removes the discarded parse for every
+input.}
+\label{fig:preparse}
+\end{figure}
+
+\textbf{Performance engineers and DevOps.} Treat the base image as part of
+the measurement: the same code differs by \SpanProbeThrows$\times$ on this
+path across images because they pin different OpenSSL releases. Record the
+bundled cryptographic library with every performance figure, and profile
+before relocating a ``cryptographic'' cost to a sidecar or gateway.
+
+\textbf{Library authors and maintainers.} Do not use a failing parse as a type
+test: inspect and dispatch, refuse ambiguous input, or type the key, and
+resolve keys once rather than per call. Review performance changes to
+verification code as security changes, and run them against the key-confusion
+tests on the oldest cryptographic library a deployment may bundle.
+
+%% ============================================================================
+\section{Threats to Validity}\label{sec:threats}
+
+\emph{Construct:} the decomposition relies on differencing, cross-checked by a
+profiler; the C probe reproduces Node's OpenSSL calls but not Node's own
+OpenSSL build, so the binding share is approximate, while the causal claim
+compares releases under one build. All runs use HS256 with one secret; the
+parse cost does not depend on secret length (\ForgedEighteenProbeSixteen{}
+vs.\ \ForgedEighteenProbeTwoFiftySix~$\mu$s for 16 and 256 characters).
+\emph{Internal:} the in-situ A/B is one pair of windows with the load
+generator on the same machine; CPU accounting excludes queueing but not
+contention, so the difference is an upper bound. The host's OpenSSL version is
+inferred from the run record. \emph{External:} primary measurements come from
+one arm64 host and a single-node testbed; x86\_64 VMs are used for orderings
+and ratios only. Seven libraries at one version each show a design choice; the
+npm survey covers one ecosystem. Survey adjudication was done by one person;
+a codebook and rating sheet are released for independent repetition.
+
+%% ============================================================================
+\section{Conclusion}\label{sec:conclusion}
+
+The per-request cost of token validation in \LibraryName{} is neither the
+signature (\HostHmacString~$\mu$s of \HostJwtString~$\mu$s) nor key conversion
+(\HostCreateSecretKey~$\mu$s), but a parse attempted in the wrong order and
+discarded on every request, \HostProbeShareOfCall\% of the call. Its price is
+set causally by the OpenSSL release beneath the runtime, and the slow case
+persists in the Node.js that Ubuntu 24.04 ships. The parse is load-bearing for
+a key-confusion defence, but what the defence needs is a restriction on the key
+material, not on the declared algorithm: dispatching on the key material alone
+passes the library's suite, matches the stock library in every case tested,
+and removes the parse for every token. The broader lesson concerns
+attribution: performance studies should record the identity of transitive
+dependencies, such as the bundled cryptographic library, at the granularity at
+which they can change. Future work includes bisecting OpenSSL between 3.0 and
+3.2 and extending the library survey to PyPI, Go and Maven.
+
+\section*{Data Availability}
+All measurements, code and scripts that generate every value in this paper
+are openly available under the MIT licence at
+\url{https://doi.org/10.5281/zenodo.23011153}~\cite{artifact2026}.
+
+\section*{Acknowledgment}
+The authors thank ELITE Research Lab for computational resources and support.
+Generative AI tools were used to improve language; the authors reviewed all
+content and take full responsibility for it.
+\textsuperscript{*}Corresponding author: Tze Hui Liew (thliew@mmu.edu.my).
+
+\bibliographystyle{IEEEtran}
+{\footnotesize
+\bibliography{references}}
+
+\end{document}

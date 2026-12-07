@@ -1,0 +1,24 @@
+% Order of operations in verify() at tag v9.0.3 (line numbers of verify.js).
+\begin{tikzpicture}[
+  node distance=1.5mm,
+  box/.style={draw, rounded corners=1.5pt, align=center, font=\scriptsize,
+               text width=11.5mm, minimum height=10mm, inner sep=1.5pt,
+               fill=white},
+  hot/.style={box, fill=orange!18, draw=orange!70!black, thick},
+  arr/.style={-{Stealth[length=1.6mm]}, semithick}]
+\node[box] (dec) {decode\\token\\{\tiny l.\,76}};
+\node[hot, right=of dec] (res) {resolve key\\(discarded\\parse)\\{\tiny l.\,120 to 130}};
+\node[box, right=of res] (alg) {algorithm\\list check\\{\tiny l.\,144}};
+\node[box, right=of alg] (typ) {key-type\\checks\\{\tiny l.\,148 to 160}};
+\node[box, right=of typ] (sig) {verify\\signature\\{\tiny l.\,165}};
+\draw[arr] (dec) to (res);
+\draw[arr] (res) to (alg);
+\draw[arr] (alg) to (typ);
+\draw[arr] (typ) to (sig);
+\draw[arr, dashed, draw=orange!70!black]
+  (res.south) to[bend right=28]
+  node[below, font=\tiny, text=black] {key object type is read here} (typ.south);
+\draw[decorate, decoration={brace, amplitude=3pt, raise=2pt}]
+  (dec.north west) to node[above=4pt, font=\tiny]
+  {runs for every well-formed token, forged or genuine} (typ.north east);
+\end{tikzpicture}

@@ -151,7 +151,10 @@ goes; \textbf{RQ2} what governs its magnitude; \textbf{RQ3} whether it matters
 in a running service and how common the avoiding pattern is; \textbf{RQ4}
 whether it is a property of one library or of a design choice; and
 \textbf{RQ5} whether it can be removed without weakening the key-confusion
-defence. Our contributions are (i)~a decomposition of the validation call that
+defence. Section~\ref{sec:related} reviews related work, Section~\ref{sec:method}
+describes the methodology, Section~\ref{sec:results} presents and discusses
+the results, and Section~\ref{sec:conclusion} concludes. Our contributions
+are (i)~a decomposition of the validation call that
 locates its dominant component in a discarded parse; (ii)~a causal attribution
 of its magnitude to the OpenSSL release, by reissuing the parse from C against
 \CProbeVersionCount{} releases; (iii)~corroboration in a containerised service
@@ -247,7 +250,12 @@ discarded on every validation.}
 \end{figure}
 
 %% ============================================================================
-\section{RQ1: Where the Cost Goes}\label{sec:rq1}
+\section{Results and Discussion}\label{sec:results}
+
+We answer the five research questions in turn, then discuss implications
+for practice and threats to validity.
+
+\subsection{RQ1: Where the Cost Goes}\label{sec:rq1}
 
 \begin{table}[!t]
 \caption{Cost of each operation in the validation path (host, $\mu$s).
@@ -312,7 +320,7 @@ parse is \XhProbeThrows~$\mu$s of a \XhJwtString~$\mu$s call
 (\XhProbeShareOfCall\%).
 
 %% ============================================================================
-\section{RQ2: What Governs the Magnitude}\label{sec:rq2}
+\subsection{RQ2: What Governs the Magnitude}\label{sec:rq2}
 
 \textbf{Runtime matrix.} Holding containerisation constant and varying the
 runtime, the discarded parse spans \SpanProbeThrows$\times$ across four images
@@ -381,7 +389,7 @@ is what \texttt{apt install nodejs} installs. There the discarded parse costs
 pre-parsed key. How many deployments run such a runtime we cannot say.
 
 %% ============================================================================
-\section{RQ3: In a Service, and Prevalence}\label{sec:rq3}
+\subsection{RQ3: In a Service, and Prevalence}\label{sec:rq3}
 
 \textbf{In-situ cost.} In the containerised service (OpenSSL~3.0, whose
 discarded parse costs \NodeEighteenProbeThrows~$\mu$s), the runtime matrix
@@ -410,7 +418,7 @@ pattern is rare, not absent. These frames support statements about our sample
 only, not population proportions.
 
 %% ============================================================================
-\section{RQ4: One Library, or a Design Choice?}\label{sec:rq4}
+\subsection{RQ4: One Library, or a Design Choice?}\label{sec:rq4}
 
 \begin{table}[!t]
 \caption{HS256 verification across seven JWT libraries (x86\_64, $\mu$s).
@@ -483,7 +491,7 @@ library whose reach comes from its own adoption; the count is a lower bound,
 since the detector matches one syntactic shape.
 
 %% ============================================================================
-\section{RQ5: Removing the Cost Safely}\label{sec:security}
+\subsection{RQ5: Removing the Cost Safely}\label{sec:security}
 
 \begin{figure}[!t]
 \centering
@@ -571,7 +579,7 @@ the key material was opened (references withheld for review). As of
 \StatusDate{} it had not been merged and no release after 9.0.3 existed.
 
 %% ============================================================================
-\section{Implications}\label{sec:implications}
+\subsection{Implications for Practice}\label{sec:implications}
 
 \textbf{Application developers.} Pre-parse key material once at startup
 (Fig.~\ref{fig:preparse}). It removes the parse for every input, including
@@ -605,7 +613,7 @@ verification code as security changes, and run them against the key-confusion
 tests on the oldest cryptographic library a deployment may bundle.
 
 %% ============================================================================
-\section{Threats to Validity}\label{sec:threats}
+\subsection{Threats to Validity}\label{sec:threats}
 
 \emph{Construct:} the decomposition relies on differencing, cross-checked by a
 profiler; the C probe reproduces Node's OpenSSL calls but not Node's own
@@ -623,7 +631,7 @@ npm survey covers one ecosystem. Survey adjudication was done by one person;
 a codebook and rating sheet are released for independent repetition.
 
 %% ============================================================================
-\section{Conclusion}\label{sec:conclusion}
+\section{Conclusion and Future Work}\label{sec:conclusion}
 
 The per-request cost of token validation in \LibraryName{} is neither the
 signature (\HostHmacString~$\mu$s of \HostJwtString~$\mu$s) nor key conversion

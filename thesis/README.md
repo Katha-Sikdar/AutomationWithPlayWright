@@ -18,3 +18,14 @@ Build:
 python3 scripts/make_figures.py
 latexmk -pdf main.tex
 ```
+
+## Word version
+
+`thesis.docx` is generated from the same LaTeX sources (run the PDF build first,
+because figure, table and equation numbers are read from `main.aux`):
+
+    python3 scripts/build_docx.py
+
+Requires pandoc and python-docx. Diagram and chart images for Word are in
+`docx/png/`. When Word opens the file it asks to update fields: answer Yes to
+fill in the table of contents and the lists of figures and tables.

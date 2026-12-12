@@ -8,3 +8,6 @@
 *.lot
 *.out
 *.toc
+docx/*.tex
+docx/*.md
+docx/reference.docx

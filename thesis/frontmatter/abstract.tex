@@ -1,0 +1,11 @@
+% Abstract: at most 150 words (graduate limit; also within the 200-word
+% undergraduate limit). No numerical results, by design.
+\begin{center}{\fontsize{14}{17}\selectfont\bfseries ABSTRACT\par}\end{center}
+\addcontentsline{toc}{chapter}{Abstract}
+\vspace{4mm}
+\doublespacing
+Zero-trust architecture requires every request to be authenticated and authorized, but it does not say where in the request path the policy enforcement point should sit. In practice, placement is guided by an untested belief that stronger enforcement must cost latency. This thesis tests that belief for an event-driven FinTech API. A configuration-driven testbed deploys one application image under several enforcement placements, from in-process checks to a sidecar proxy with an external policy engine. Open-loop traffic mixes benign requests with labelled attacks derived from the OWASP API Security Top 10, so every run measures security efficacy and tail latency together, and a rate-limit-matched control separates enforcement from request shedding. The findings show that moving enforcement out of the application process improves coverage and tail latency together, that token verification alone does not provide authorization, and that the decisive risk is fail-open behaviour during a policy-engine outage.
+
+\vspace{6mm}
+\noindent\textbf{Keywords:} zero-trust architecture, policy enforcement point, API security, service mesh, Open Policy Agent, OWASP, tail latency, FinTech.
+\clearpage

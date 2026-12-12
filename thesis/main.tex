@@ -1,0 +1,190 @@
+% =====================================================================
+%  Thesis: Measuring the Security and Performance Impact of Zero-Trust
+%  Enforcement Placement in Event-Driven FinTech APIs
+%  Format follows the BUP CSE "Guidelines for Thesis and Project
+%  Report" (February 2026). Build: latexmk -pdf main.tex
+% =====================================================================
+\documentclass[12pt,a4paper,oneside]{report}
+
+% ---------- page, font, spacing ----------------------------------------
+\usepackage[a4paper,top=25mm,bottom=25mm,right=25mm,left=35mm,
+            headheight=15pt,headsep=8mm,footskip=12mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}      % Times New Roman, 12 pt
+\usepackage{setspace}
+\usepackage{microtype}
+\usepackage{etoolbox}
+
+% ---------- graphics, tables, maths --------------------------------------
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs,tabularx,multirow,array,makecell}
+\usepackage{longtable}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,shapes.misc,
+                fit,calc,backgrounds,trees,shadows}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{pifont}
+\usepackage{enumitem}
+\usepackage{float}
+
+% ---------- captions: bold label, single-spaced, 12 pt -------------------
+\usepackage[font={normalsize,stretch=1.0},labelfont=bf,labelsep=period,
+            justification=centering,skip=6pt]{caption}
+\renewcommand{\figurename}{Fig.}
+\captionsetup[table]{position=above}
+
+% ---------- headings ------------------------------------------------------
+\usepackage{titlesec}
+% Chapter titles: centred, bold, 14 pt, upper case.
+\titleformat{\chapter}[display]
+  {\centering\bfseries\fontsize{14}{17}\selectfont}
+  {\MakeUppercase{\chaptertitlename}\ \thechapter}{6pt}
+  {\MakeUppercase}
+\titlespacing*{\chapter}{0pt}{0pt}{24pt}
+% Secondary headings: flush left, bold, 12 pt, Title Case.
+\titleformat{\section}{\normalfont\normalsize\bfseries}{\thesection}{0.8em}{}
+\titlespacing*{\section}{0pt}{12pt}{4pt}
+% Third-level headings: flush left, bold, 12 pt, sentence case.
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.8em}{}
+\titlespacing*{\subsection}{0pt}{10pt}{2pt}
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{2}
+
+% ---------- page numbers --------------------------------------------------
+\usepackage{fancyhdr}
+\fancypagestyle{mainstyle}{%
+  \fancyhf{}\fancyhead[R]{\thepage}%
+  \renewcommand{\headrulewidth}{0pt}}
+\fancypagestyle{prelim}{%
+  \fancyhf{}\fancyfoot[C]{\thepage}%
+  \renewcommand{\headrulewidth}{0pt}}
+
+% ---------- lists of contents --------------------------------------------
+\usepackage[titles]{tocloft}
+\renewcommand{\cftchapfont}{\bfseries}
+\renewcommand{\cftchappagefont}{\bfseries}
+\renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
+\renewcommand{\cftchappresnum}{Chapter~}
+\setlength{\cftchapnumwidth}{5.6em}
+\renewcommand{\cftfigpresnum}{Fig.~}
+\setlength{\cftfignumwidth}{4.2em}
+\renewcommand{\cfttabpresnum}{Table~}
+\setlength{\cfttabnumwidth}{5.0em}
+\setlength{\cftbeforefigskip}{\baselineskip}
+\setlength{\cftbeforetabskip}{\baselineskip}
+
+% ---------- references: IEEE, citation order, blank line between ---------
+\usepackage{cite}
+\apptocmd{\thebibliography}{\singlespacing\setlength{\itemsep}{\baselineskip}}{}{}
+
+\usepackage{url}
+\usepackage[hidelinks,bookmarksnumbered]{hyperref}
+\urlstyle{same}
+
+% ---------- diagram palette and styles -------------------------------------
+\definecolor{cBlue}{HTML}{2F5D8A}
+\definecolor{cBlueL}{HTML}{DCE7F3}
+\definecolor{cTeal}{HTML}{2A7F72}
+\definecolor{cTealL}{HTML}{D8EEEA}
+\definecolor{cOrange}{HTML}{C0662B}
+\definecolor{cOrangeL}{HTML}{F8E3D3}
+\definecolor{cGrey}{HTML}{5A5F66}
+\definecolor{cGreyL}{HTML}{EDEEF0}
+\definecolor{cRed}{HTML}{A8373A}
+\definecolor{cRedL}{HTML}{F5DADB}
+\tikzset{
+  box/.style={draw=#1, fill=#1!12, rounded corners=3pt, line width=0.7pt,
+              align=center, font=\small, inner sep=4pt},
+  box/.default=cBlue,
+  flow/.style={-{Stealth[length=2.6mm]}, line width=0.8pt, draw=cGrey},
+  dflow/.style={-{Stealth[length=2.6mm]}, line width=0.8pt, draw=cGrey, dashed},
+  lbl/.style={font=\footnotesize, text=cGrey, align=center},
+  phase/.style={draw=cBlue, fill=cBlueL, rounded corners=3pt, line width=0.7pt,
+                minimum width=26mm, minimum height=15mm, align=center, font=\small},
+}
+
+% ---------- small helpers --------------------------------------------------
+\newcommand{\lamstar}{\ensuremath{\lambda^{*}}}
+\newcommand{\cmark}{\ding{51}}
+\newcommand{\xmark}{\textendash}
+\newcommand{\pmark}{$\circ$}
+\newcommand{\arm}[1]{\textsf{#1}}
+% Pooled coverage of the sidecar-JWT-only arms (S4, S4es), as reported in the
+% submitted paper. CHECK against the result files: the per-risk block rates in
+% Fig. 4.3 average to about 43.5, so 34.5 may be a digit transposition.
+\newcommand{\CovSfour}{34.5}
+
+\input{details}
+
+\hypersetup{pdftitle={\ThesisTitle},pdfauthor={\AuthorName}}
+
+\begin{document}
+
+% ======================= preliminary pages =============================
+\pagenumbering{gobble}
+\input{frontmatter/cover}
+\input{frontmatter/blank}
+
+\pagenumbering{roman}
+\setcounter{page}{1}
+\input{frontmatter/titlepage}          % unnumbered, implied i
+\pagestyle{prelim}
+\input{frontmatter/approval}
+\input{frontmatter/declaration}
+\input{frontmatter/dedication}
+\input{frontmatter/acknowledgement}
+\input{frontmatter/abstract}
+
+\begingroup
+\singlespacing
+\renewcommand{\contentsname}{TABLE OF CONTENTS}
+\renewcommand{\listfigurename}{LIST OF FIGURES}
+\renewcommand{\listtablename}{LIST OF TABLES}
+\titleformat{\chapter}[display]
+  {\centering\bfseries\fontsize{14}{17}\selectfont}{}{0pt}{\MakeUppercase}
+\tableofcontents
+\clearpage
+\addcontentsline{toc}{chapter}{List of Figures}
+\listoffigures
+\clearpage
+\addcontentsline{toc}{chapter}{List of Tables}
+\listoftables
+\endgroup
+\clearpage
+\input{frontmatter/abbreviations}
+
+% ============================ main text ================================
+\clearpage
+\pagenumbering{arabic}
+\setcounter{page}{1}
+\pagestyle{mainstyle}
+% chapter opening pages carry no page number
+\fancypagestyle{plain}{\fancyhf{}\renewcommand{\headrulewidth}{0pt}}
+\doublespacing
+
+\input{chapters/ch1_introduction}
+\input{chapters/ch2_literature}
+\input{chapters/ch3_methodology}
+\input{chapters/ch4_results}
+\input{chapters/ch5_conclusion}
+
+% ============================ references ===============================
+\clearpage
+\renewcommand{\bibname}{REFERENCES}
+\phantomsection
+\addcontentsline{toc}{chapter}{References}
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+% ============================ appendices ===============================
+\appendix
+\addtocontents{toc}{\protect\renewcommand{\protect\cftchappresnum}{Appendix~}}
+\input{chapters/appendices}
+
+% two blank pages at the end, as the guideline requires
+\clearpage\thispagestyle{empty}\mbox{}
+\clearpage\thispagestyle{empty}\mbox{}
+\end{document}

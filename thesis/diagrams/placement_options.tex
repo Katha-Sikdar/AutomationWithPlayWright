@@ -1,0 +1,17 @@
+% Fig 1.1: candidate PEP placements
+\begin{tikzpicture}[node distance=7mm]
+  \node[box=cGrey, minimum width=20mm, minimum height=14mm] (client) {Client\\\footnotesize(mobile, partner)};
+  \node[box=cOrange, right=of client, minimum width=27mm, minimum height=14mm] (gw) {Edge gateway\\\footnotesize rate limit, TLS};
+  \node[box=cTeal, right=of gw, minimum width=27mm, minimum height=14mm] (sc) {Sidecar proxy\\\footnotesize JWT filter,\\[-2pt]\footnotesize ext.\ authorization};
+  \node[box=cBlue, right=of sc, minimum width=27mm, minimum height=14mm] (app) {Application\\\footnotesize process\\[-2pt]\footnotesize(event loop)};
+  \draw[flow] (client) -- (gw);
+  \draw[flow] (gw) -- (sc);
+  \draw[flow] (sc) -- (app);
+  \node[box=cGrey, below=13mm of sc, minimum width=27mm] (pdp) {Policy engine\\\footnotesize(e.g.\ OPA)};
+  \draw[dflow, <->] (sc) -- node[lbl, right, pos=0.8] {decision} (pdp);
+  \node[lbl, above=2mm of gw] {Option A};
+  \node[lbl, above=2mm of sc] {Option B};
+  \node[lbl, above=2mm of app] {Option C};
+  \node[draw=cGrey, dashed, rounded corners=3pt, fit=(gw)(sc)(app), inner xsep=4mm, inner ysep=9mm, yshift=2mm,
+        label={[lbl, anchor=south]north:{Same policy: ``verify the token, then check that this principal may touch this object''}}] {};
+\end{tikzpicture}

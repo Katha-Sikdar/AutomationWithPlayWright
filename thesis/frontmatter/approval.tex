@@ -1,0 +1,33 @@
+% Approval page: Annex-II (graduate) or Annex-III (undergraduate).
+\begin{center}{\fontsize{14}{17}\selectfont\bfseries APPROVAL\par}\end{center}
+\addcontentsline{toc}{chapter}{Approval}
+\vspace{6mm}
+\setstretch{1.8}
+\noindent The thesis titled \textbf{``\ThesisTitle''} submitted by \AuthorName, Roll No.\ \RollNo, Session \Session, has been accepted as satisfactory in partial fulfilment of the requirement for the degree of \DegreeNameLower{} on \DefenceDate.
+
+\ifgraduate
+\vspace{8mm}
+\begin{center}\textbf{BOARD OF EXAMINERS}\end{center}
+\vspace{2mm}
+\singlespacing
+\noindent
+\begin{tabularx}{\linewidth}{@{}l X r@{}}
+1. & \rule{55mm}{0.4pt}\newline \SupervisorName\newline \SupervisorDesignation\newline \Department, \University & Chairman\\[16mm]
+2. & \rule{55mm}{0.4pt}\newline \ChairmanName\newline [Designation \& Address] & \makecell[r]{Member\\(Ex-officio)}\\[16mm]
+3. & \rule{55mm}{0.4pt}\newline \InternalOneName\newline [Designation \& Address] & Member\\[16mm]
+4. & \rule{55mm}{0.4pt}\newline \InternalTwoName\newline [Designation \& Address] & Member\\[16mm]
+5. & \rule{55mm}{0.4pt}\newline \ExternalName\newline [Designation \& Address] & \makecell[r]{Member\\(External)}\\
+\end{tabularx}
+\else
+\vspace{40mm}
+\singlespacing
+\begin{center}
+\rule{70mm}{0.4pt}\\[2mm]
+Signature of the Supervisor\\[10mm]
+\SupervisorName\\
+\SupervisorDesignation\\
+\Department\\
+\University{} (BUP)
+\end{center}
+\fi
+\clearpage

@@ -1,0 +1,134 @@
+% Appendices (not counted as chapters).
+\renewcommand{\chaptertitlename}{Appendix}
+
+\chapter{Configuration of the Enforcement Arms}
+\label{app:config}
+
+Every arm is selected by an environment file; the application image is the same in all of them. Table~\ref{tab:knobs} lists the settings read by the application and the deployment, and Table~\ref{tab:armknobs} shows the values that define each arm.
+
+\begin{table}[H]
+\centering
+\caption{Configuration settings read by the testbed}
+\label{tab:knobs}
+\singlespacing
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Setting} & \textbf{Values} & \textbf{Effect}\\
+\midrule
+\texttt{JWT\_MODE} & none, app, delegated & Who verifies the token: nobody, the Node.js process, or the sidecar (the application then trusts the forwarded payload header)\\
+\texttt{AUTH\_MODE} & none, app, delegated & Who authorizes the action: nobody, in-process middleware, or Envoy external authorization through OPA\\
+\texttt{JWT\_ALG} & RS256, ES256 & Signature algorithm of benign tokens and of the verifier\\
+\texttt{OFFLOAD\_CRYPTO} & true, false & Move in-process verification to a worker-thread pool\\
+\texttt{BUSINESS\_CPU\_MS} & integer & Fixed quantum of synthetic business computation per admitted request\\
+\texttt{ENVOY\_CONFIG} & jwt, authz, authz-failopen & Envoy configuration: JWT filter only, JWT plus fail-closed external authorization, or JWT plus fail-open external authorization\\
+\texttt{NGINX\_RATE} & req/s & Gateway rate limit (\texttt{limit\_req})\\
+\texttt{MESH\_UPSTREAM} & app, envoy & Whether the gateway forwards to the application directly or through the sidecar\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Values of the main settings in each arm}
+\label{tab:armknobs}
+\singlespacing
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l l l l l l l@{}}
+\toprule
+\textbf{Arm} & \textbf{JWT\_MODE} & \textbf{AUTH\_MODE} & \textbf{ALG} & \textbf{Offload} & \textbf{Envoy} & \textbf{Upstream}\\
+\midrule
+S0, S1, S2 & none      & none      & --    & no  & --             & app\\
+S0rl       & none      & none      & --    & no  & --             & app\\
+S3         & app       & app       & RS256 & no  & --             & app\\
+S3off      & app       & app       & RS256 & yes & --             & app\\
+S4         & delegated & none      & RS256 & no  & jwt            & envoy\\
+S4es       & delegated & none      & ES256 & no  & jwt            & envoy\\
+S5, S6     & delegated & delegated & RS256 & no  & authz          & envoy\\
+S6fo       & delegated & delegated & RS256 & no  & fail-open & envoy\\
+S6oc       & delegated & delegated & RS256 & no  & authz, OPA down & envoy\\
+S6fooc     & delegated & delegated & RS256 & no  & fail-open, OPA down & envoy\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The only difference between the fail-closed and fail-open Envoy configurations is one line of the external authorization filter:
+
+\begin{singlespace}
+\begin{verbatim}
+  - name: envoy.filters.http.ext_authz
+    typed_config:
+      "@type": type.googleapis.com/envoy.extensions.
+               filters.http.ext_authz.v3.ExtAuthz
+      failure_mode_allow: false  # fail-closed; true in S6fo
+\end{verbatim}
+\end{singlespace}
+
+\chapter{Authorization Policy}
+\label{app:policy}
+
+The policy below is evaluated by OPA as the Envoy external authorization backend. It is the sidecar-layer equivalent of the application's in-process middleware, so that S3 and S5 enforce the same rules at different places. The owner of an account is derived from its identifier (account \texttt{a007} belongs to user \texttt{u007}).
+
+\begin{singlespace}
+\footnotesize
+\begin{verbatim}
+package envoy.authz
+import future.keywords.if
+import future.keywords.in
+
+default allow := false
+
+http   := input.attributes.request.http
+method := http.method
+path   := http.path
+
+bearer := t if {
+    auth := http.headers.authorization
+    startswith(auth, "Bearer ")
+    t := substring(auth, 7, -1)
+}
+claims := payload if { [_, payload, _] := io.jwt.decode(bearer) }
+sub  := claims.sub
+role := claims.role
+segs := split(trim_left(path, "/"), "/")
+account_owner := replace(segs[1], "a", "u") if { segs[0] == "accounts" }
+
+# API1: a customer may act only on their own account; admin overrides
+allow if { segs[0] == "accounts"; role == "admin" }
+allow if { segs[0] == "accounts"; sub == account_owner }
+
+# Transfers: the source account must belong to the caller
+allow if {
+    method == "POST"
+    path == "/transfers"
+    raw  := input.attributes.request.http.body
+    body := json.unmarshal(base64.decode(raw))
+    sub == replace(body.from, "a", "u")
+}
+
+# API5: administrator routes require the admin role
+allow if { startswith(path, "/admin/"); role == "admin" }
+
+allow if path == "/health"
+\end{verbatim}
+\end{singlespace}
+
+The token itself is verified by Envoy's JWT authentication filter before this policy runs; the policy only decodes the already-verified token to read the subject and role.
+
+\chapter{Reproducing the Study}
+\label{app:repro}
+
+The study can be repeated from the public repository \cite{katha2026repo}. The steps must be run in order, because each produces the input of the next.
+
+\begin{singlespace}
+\begin{verbatim}
+make tokens          # 1. keys, JWKS, attack tokens
+make calibrate       # 2. lambda* on the unlimited baseline
+make rate-limits     # 3. gateway limits from lambda*
+make all-compose N=10  # 4. sweep every arm over the grid
+make check           # 5. provenance and sanity check
+make analyse         # 6. tables, figures, statistics
+\end{verbatim}
+\end{singlespace}
+
+A single arm can be run with \texttt{make run-S5 N=10}, which starts the stack, runs the sweep and stops it. The analysis alone can be tried without any infrastructure with \texttt{make demo}, which generates clearly stamped synthetic data; the ingestion step refuses to combine such data with measured results. The outage arms require the policy engine to be stopped during the measurement window, as described in Section~\ref{sec:rq5}.

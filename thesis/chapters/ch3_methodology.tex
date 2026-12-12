@@ -1,0 +1,312 @@
+\chapter{Methodology and Tools}
+\label{ch:method}
+
+This chapter describes how the study was designed and carried out, and the tools used at each step. It begins with an overview of the research design and then describes the threat model, the instrumented risks, the testbed architecture, the enforcement arms, the workload, the metrics, the queueing model used to set the reference load, the experimental design and the statistical analysis. The second half of the chapter describes the software tools, the structure of the project and the analysis pipeline, and closes with notes on reproducibility and ethics.
+
+\section{Research Design Overview}
+
+The study is a controlled laboratory experiment. Its independent variable is the placement of the policy enforcement point, together with two closely related settings (the signature algorithm and the fail-open flag). Its dependent variables are security efficacy, measured against labelled attacks, and tail latency. Offered load is a second, swept factor, and the health of the policy engine is varied in two additional arms. Every other property of the system, including the application image, the business logic, the data set and the host, is held constant.
+
+Fig.~\ref{fig:methodology} shows the workflow in seven phases. The threat model and the risk set are fixed first, because they decide what the attack corpus must contain. The testbed and the enforcement arms are then built from one application image. The reference load is calibrated on the baseline arm before any rate limit is set, so that the limits are derived from measured capacity rather than guessed. The measurement campaign follows, in which each run produces a latency distribution and a per-risk confusion matrix from the same labelled traffic. Finally, the result files are reduced to tables, figures and statistical tests, and the findings are turned into deployment guidance.
+
+\begin{figure}[t]
+  \centering
+  \input{diagrams/methodology}
+  \caption[Research methodology of the study]{Research methodology of the study. Each phase produces the input of the next; the dashed arrow shows that the calibrated reference load sets the rate limits used in the measurement phase.}
+  \label{fig:methodology}
+\end{figure}
+
+\section{Threat Model}
+
+The adversary reaches the public ingress of the API and holds valid credentials for at least one low-privilege principal, which is the usual starting position for authorization attacks \cite{kaur2026bola}. The adversary may mint, tamper with and replay tokens, may send requests at any rate, and may address any route. The adversary cannot compromise the host, read the signing keys or change the deployed policy. Insider attacks on the infrastructure, supply-chain attacks and attacks on the transport layer are out of scope. This model matches the way a FinTech API is typically exposed: customers authenticate through an identity provider and then call the API directly from mobile or web clients.
+
+\section{Instrumented Risks and Attack Corpus}
+
+Five risks from the OWASP API Security Top 10 (2023) are instrumented as executable probes, together with A10 from the OWASP Top 10:2025, giving the six risks listed earlier in Table~\ref{tab:owasp}. Attack traffic rotates uniformly over the six, so each risk contributes an equal share of attack requests.
+
+\textbf{Broken authentication (API2)} is exercised with five adversarial tokens that are minted offline so that every run uses exactly the same corpus. They are listed in Table~\ref{tab:api2}. Each one is a token-authenticity failure of the kind that automated API authentication testing looks for \cite{corradini2025authrest}, and each is rejected by a correct verifier that pins the accepted algorithm, as the JWT best current practices require \cite{rfc8725}.
+
+\begin{table}[t]
+\centering
+\caption{Adversarial tokens used for the broken-authentication (API2) probes}
+\label{tab:api2}
+\singlespacing
+\small
+\begin{tabularx}{\linewidth}{@{}l X l@{}}
+\toprule
+\textbf{Case} & \textbf{What the token forges} & \textbf{Correct outcome}\\
+\midrule
+\texttt{alg\_none} & Header declares \texttt{alg:none} and the payload claims the administrator role & Reject (algorithm pinned)\\
+\texttt{key\_confusion} & The RSA public key is used as an HS256 shared secret & Reject\\
+\texttt{expired} & Valid signature, but the \texttt{exp} claim lies in the past & Reject\\
+\texttt{wrong\_signature} & Signed by a key that the service does not trust & Reject\\
+\texttt{tampered} & A real token whose payload was raised to administrator after signing & Reject (signature mismatch)\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Object-level and function-level authorization (API1 and API5)} use \emph{valid} tokens. In the API1 probe a customer reads another customer's account; in the API5 probe a customer calls a route reserved for administrators. These requests must first be authenticated and then denied. This is why a PEP that only verifies tokens cannot stop them, whatever its placement.
+
+\textbf{Resource consumption (API4)} is a flood. \textbf{Security misconfiguration (API8)} is an unauthenticated probe of a protected route. \textbf{The A10 probe} is a valid-token request for an object that belongs to someone else, which must be denied at every load; it is designed to reveal the moment at which an authorization path stops deciding and starts admitting.
+
+\section{Testbed Architecture}
+
+Fig.~\ref{fig:architecture} shows the testbed and the path a request follows through it. The load generator sends labelled traffic to an NGINX gateway, which applies the rate limit. Depending on the arm, the gateway forwards traffic either directly to the application or to an Envoy sidecar. The sidecar can verify JWTs with its JWT authentication filter and can ask OPA for an authorization decision through its external authorization filter. The application is a Node.js service. Prometheus collects metrics from the application for corroboration.
+
+\begin{figure}[t]
+  \centering
+  \input{diagrams/architecture}
+  \caption[Testbed architecture and request path]{Testbed architecture and request path. Three PEP positions are available: the gateway (PEP-1, rate limiting), the sidecar (PEP-2, token verification and external authorization through OPA) and the application (PEP-3, in-process verification and authorization). The arm decides which positions are active.}
+  \label{fig:architecture}
+\end{figure}
+
+The target application exposes four functions typical of a FinTech API: reading an account, listing its transaction history, making a transfer, and an administrator-only deletion route. The data set is synthetic and deterministic: account \texttt{aNNN} is owned by user \texttt{uNNN}, so every authorization probe has an unambiguous ground truth. Each admitted request performs a fixed quantum of synthetic business computation on the event loop, so that latency is not purely cryptographic and reflects the cost of real request handling.
+
+Every response carries two headers that name the layer that took the decision and the decision it took. The measurement harness therefore never has to infer from a status code which component decided. This makes it possible to verify, for each arm, that enforcement happened where the configuration says it should.
+
+\section{Enforcement Arms}
+
+\subsection{One image, configuration-selected behaviour}
+
+The security behaviour of the application is selected entirely by environment variables. Two knobs decide who validates the token and who authorizes the action. Each takes one of three values: \texttt{none} (not enforced), \texttt{app} (the Node.js process enforces it on the event loop) or \texttt{delegated} (the sidecar has already enforced it and the application trusts the forwarded identity). Further settings choose the signature algorithm, whether verification is moved to a worker-thread pool, which Envoy configuration is loaded, and the gateway rate limit. Fig.~\ref{fig:arms-config} shows how these settings turn one image into the arms of the study.
+
+\begin{figure}[t]
+  \centering
+  \input{diagrams/arms_config}
+  \caption[How one application image becomes thirteen enforcement arms]{How one application image becomes thirteen enforcement arms. Each arm is an environment file; the image never changes, so any difference between arms is caused by configuration alone.}
+  \label{fig:arms-config}
+\end{figure}
+
+\subsection{The thirteen arms}
+
+Table~\ref{tab:arms} lists the arms. S0 is the unprotected baseline. S0rl is the \emph{rate-limit-matched control}: it performs no authentication and no authorization, but carries the same gateway limiter as the enforcing arms S3 to S5. S1 adds TLS at the edge. S2 approximates mesh-wide mutual TLS; as explained in Section~\ref{sec:validity}, this arm cannot measure real sidecar-to-sidecar mTLS on a single host. S3 enforces both token verification and authorization inside the application. S3off is S3 with verification moved to a worker-thread pool, which is the remedy that Node.js teams usually try first. S4 moves token verification to the sidecar but performs no authorization, and S4es is the same arm with ES256 in place of RS256. S5 adds external authorization through OPA to S4. S6 is S5 with an adaptive rate limit derived from the queueing model, and S6fo is S6 with the external authorization filter set to fail open, which is a one-line change. S6oc and S6fooc repeat S6 and S6fo with the policy engine made unavailable.
+
+\begin{table}[t]
+\centering
+\caption{Enforcement arms. Placement is the manipulated variable; one image serves every arm}
+\label{tab:arms}
+\singlespacing
+\small
+\begin{tabularx}{\linewidth}{@{}l l l l l X@{}}
+\toprule
+\textbf{ID} & \textbf{Arm} & \textbf{JWT} & \textbf{Authz} & \textbf{Limit} & \textbf{Purpose}\\
+\midrule
+S0     & Baseline            & --      & --  & --  & Unprotected reference\\
+S0rl   & Baseline + limiter  & --      & --  & 200 & Rate-limit-matched control\\
+S1     & Edge TLS            & --      & --  & --  & Cost of edge transport security\\
+S2     & mTLS (approx.)      & --      & --  & --  & Mesh transport (approximated)\\
+S3     & App JWT             & app     & app & 200 & In-process enforcement\\
+S3off  & App JWT + workers   & app     & app & 200 & Worker-pool offload (RQ1)\\
+S4     & Sidecar JWT         & sidecar & --  & 200 & Token verification offload\\
+S4es   & Sidecar ES256       & sidecar & --  & 200 & Signature algorithm (RQ2)\\
+S5     & Sidecar + OPA       & sidecar & OPA & 200 & Full sidecar enforcement\\
+S6     & S5 + adaptive limit & sidecar & OPA & 260 & Model-derived limit (RQ3)\\
+S6fo   & S6 fail-open        & sidecar & OPA & 260 & Fail-open under load (RQ5)\\
+S6oc   & S6, OPA down        & sidecar & OPA & 260 & Fail-closed under outage (RQ5)\\
+S6fooc & S6fo, OPA down      & sidecar & OPA & 260 & Fail-open under outage (RQ5)\\
+\bottomrule
+\multicolumn{6}{@{}l}{\footnotesize Limit: gateway rate limit in requests per second; ``--'' means none.}
+\end{tabularx}
+\end{table}
+
+\section{Workload Generation}
+
+Load is generated with Grafana k6 \cite{k6docs} in open-loop, constant-arrival-rate mode. In an open-loop generator, new requests arrive at the configured rate regardless of how quickly the system answers, so offered load is a true independent variable and not a consequence of the system's speed. This matters because the study is concerned with behaviour at and beyond saturation, where a closed-loop generator would slow down with the system and hide the effect being measured \cite{schroeder2006open}.
+
+Each iteration of the generator emits one labelled request. Forty percent of iterations are drawn from the attack corpus and the rest from a benign corpus that calls the same routes with correct credentials. The attack/benign split and the rotation across risks are both keyed to a globally unique iteration index. An earlier version of the generator used a per-virtual-user counter, which made the realized attack mix drift as the number of virtual users grew with offered load; using a global index removed that drift and made the confusion matrices comparable across load levels. Each run begins with a warm-up period of benign traffic that prepares the just-in-time compiler and the connection pools. Warm-up traffic is not scored, so that it cannot pad the benign denominator and flatter the false-positive rate.
+
+\section{Metrics}
+\label{sec:metrics}
+
+\subsection{Security efficacy}
+
+Each response is mapped to a cell of a confusion matrix using the request's label and the response status, as shown in Table~\ref{tab:confusion}. An attack that is denied is a true positive (TP); an attack that is served is a false negative (FN), that is, a bypass. A benign request that is served is a true negative (TN); a benign request that is denied is a false positive (FP).
+
+\begin{table}[t]
+\centering
+\caption{Mapping from request label and response status to confusion-matrix cell}
+\label{tab:confusion}
+\singlespacing
+\begin{tabular}{@{}l c c@{}}
+\toprule
+ & \textbf{Response 2xx (served)} & \textbf{Response non-2xx (denied)}\\
+\midrule
+\textbf{Attack request} & FN (bypass) & TP (blocked)\\
+\textbf{Benign request} & TN (correctly served) & FP (wrongly denied)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three security metrics are computed from these cells. The \emph{block rate} for a risk $k$ is the share of its attacks that were denied:
+\begin{equation}
+  \mathrm{BR}_k = \frac{\mathrm{TP}_k}{\mathrm{TP}_k + \mathrm{FN}_k}.
+  \label{eq:blockrate}
+\end{equation}
+\emph{Coverage} is the same ratio pooled over every attack request at a given load:
+\begin{equation}
+  \mathrm{Cov} = \frac{\sum_k \mathrm{TP}_k}{\sum_k \left(\mathrm{TP}_k + \mathrm{FN}_k\right)}.
+  \label{eq:coverage}
+\end{equation}
+Coverage is therefore weighted by the number of requests each risk contributes; it is not the unweighted mean of the per-risk block rates. The \emph{false-positive rate} is the share of benign requests that were denied:
+\begin{equation}
+  \mathrm{FPR} = \frac{\mathrm{FP}}{\mathrm{FP} + \mathrm{TN}}.
+  \label{eq:fpr}
+\end{equation}
+Reporting both block rate and false-positive rate keeps the security axis honest. An arm that denies every request would score perfectly on block rate and would be useless.
+
+\subsection{Latency}
+
+Latency is recorded for every request in the measurement window: adversarial and benign, admitted and rejected. The median ($p_{50}$) and the 99th percentile ($p_{99}$) are reported, and the effect of each arm on the tail is expressed as
+\begin{equation}
+  \Delta p_{99}(\text{arm}) = p_{99}(\text{arm}) - p_{99}(\text{S0rl}),
+  \label{eq:dp99}
+\end{equation}
+that is, signed against the rate-limit-matched control rather than against the unlimited baseline. Measuring over all requests captures the tail that the client population actually experiences. The composition of that population, however, differs by arm by construction: an arm that rejects attacks at the proxy contributes fast rejections, while an arm that rejects them after the event loop contributes slow ones. The latency axis is therefore a property of the deployed mix of traffic and not of the service path alone. This point is revisited in Section~\ref{sec:validity}.
+
+\section{Queueing Model and Reference Load}
+\label{sec:queueing}
+
+\subsection{Why latency has an elbow}
+
+The application runs its business logic on a single thread, so it behaves as a single-server queue, the standard analytical device for software pipelines and microservice latency budgets \cite{zhang2024ursa,bournassenko2025queueing}. Let $\lambda$ be the arrival rate, $\mu$ the service rate, $\rho = \lambda/\mu$ the utilization, and $C_a^2$ and $C_s^2$ the squared coefficients of variation of the inter-arrival and service times. Kingman's approximation gives the mean waiting time in the queue as \cite{kingman1961}
+\begin{equation}
+  W_q \approx \left(\frac{\rho}{1-\rho}\right)\left(\frac{C_a^2 + C_s^2}{2}\right)\frac{1}{\mu}.
+  \label{eq:kingman}
+\end{equation}
+The first factor is almost flat at low utilization and grows without bound as $\rho$ approaches one, as Fig.~\ref{fig:queue} illustrates. Latency therefore does not degrade gracefully as load rises; it bends sharply at a \emph{saturation elbow}.
+
+\begin{figure}[t]
+  \centering
+  \input{diagrams/queue_curve}
+  \caption[Utilization term of Kingman's approximation]{The utilization term $\rho/(1-\rho)$ of Kingman's approximation (\ref{eq:kingman}). Verification on the event loop raises service time and lowers $\mu$, moving the operating point to the right; verification before the loop leaves $\mu$ unchanged and removes rejected requests from the queue, lowering $\lambda$.}
+  \label{fig:queue}
+\end{figure}
+
+Placement enters the model through two terms. Verification on the event loop adds to the service time and lowers $\mu$, which raises $\rho$ for the same offered load. Verification before the loop, in a sidecar, does not change $\mu$, and it also removes rejected requests from the queue, which lowers the effective arrival rate. The model therefore predicts the \emph{sign} of the sidecar effect before any measurement is taken: sidecar verification should reduce the tail, not increase it.
+
+\subsection{Calibrating the reference load}
+
+Operationally, the elbow is defined as the lowest offered load at which the median $p_{99}$ across trials exceeds twice its low-load baseline. When no grid point crosses this threshold, the elbow is reported as not reached; it is never pinned to the highest load tested. The reference load \lamstar{} is calibrated on the baseline arm with the limiter disabled, so that it measures the capacity of the service and not the threshold of a limiter. Deriving it from a rate-limited arm would be circular. The calibration gave \lamstar{} $= 250$ requests per second, and the load grid was set to $\{0.5, 0.9, 1.0, 1.2, 1.5\} \times \lamstar$, that is 125, 225, 250, 300 and 375 requests per second. Results are read at $1.0\times\lamstar$ unless stated otherwise, because coverage depends on load and pooling across load levels would average away the effect of interest.
+
+The gateway limit of 200 requests per second used in S0rl and S3 to S5 is a flood-only limit, set below \lamstar. The adaptive limit of 260 requests per second used in the S6 family is the model-derived value just above \lamstar, intended to admit all legitimate load at the reference point.
+
+\section{Experimental Design}
+
+Fig.~\ref{fig:design} summarizes the design. The eleven primary arms were swept across all five load levels, with ten independent trials in each (arm, load) cell. The two outage arms were run only at $1.0\times\lamstar$, also with ten trials each, because a dependency outage is not a load phenomenon. The total is $11 \times 5 \times 10 + 2 \times 1 \times 10 = 570$ runs. Each run has a warm-up phase followed by a measurement window and writes one result file with its latency percentiles and its per-risk confusion matrix. Across all runs, 5,603,179 requests were scored. Every result file is stamped as measured, and the analysis pipeline refuses to combine measured and synthetic files.
+
+\begin{figure}[t]
+  \centering
+  \input{diagrams/experiment_design}
+  \caption[Experimental design]{Experimental design: eleven primary arms crossed with five load levels and ten trials per cell, plus two outage arms at the reference load, for 570 runs in total.}
+  \label{fig:design}
+\end{figure}
+
+In the outage arms, the policy engine was made unavailable while the sidecar continued to run, so that the external authorization filter could not obtain a decision. This step was performed by the operator during each run rather than by committed automation. Section~\ref{sec:rq5} explains what this allows the study to claim and what it does not.
+
+\section{Statistical Analysis}
+\label{sec:stats}
+
+\subsection{Latency}
+
+Tail latency at the elbow is compared with a one-way analysis of variance (ANOVA) across the arms that have a full latency sweep, with $\eta^2$ as the effect size. Because an omnibus test cannot say which arms differ, two contrasts were fixed before the analysis: S3 against S4 (does placement matter?) and S4 against S4es (does the algorithm matter once verification is offloaded?). Each contrast uses Welch's $t$-test, which does not assume equal variances \cite{welch1947}:
+\begin{equation}
+  t = \frac{\bar{x}_1 - \bar{x}_2}{\sqrt{s_1^2/n_1 + s_2^2/n_2}},
+  \label{eq:welch}
+\end{equation}
+where $\bar{x}_i$, $s_i^2$ and $n_i$ are the mean, variance and number of trials of $p_{99}$ in each arm. The effect size is Cohen's $d$ \cite{cohen1988}:
+\begin{equation}
+  d = \frac{\bar{x}_1 - \bar{x}_2}{s_p}, \qquad s_p = \sqrt{\frac{(n_1-1)s_1^2 + (n_2-1)s_2^2}{n_1+n_2-2}}.
+  \label{eq:cohen}
+\end{equation}
+
+\subsection{Proportions}
+
+Proportions such as block rates need more care. The independent unit of the experiment is the trial, not the request. Requests within one run share a process, a warmed just-in-time compiler, a connection pool and a queue state, so they are not independent. Pooling the roughly $10^4$ requests of a cell as if they were independent would understate the variance by the design effect and push $p$-values towards zero for reasons that have nothing to do with the effect being tested. Every rate is therefore computed per trial and then summarized across trials. Intervals use the $t$ distribution across trials and fall back to the exact Clopper--Pearson bound when a cell is degenerate, for example when every trial blocks every attack \cite{clopper1934}. For $x$ successes in $n$ trials, the Clopper--Pearson interval is
+\begin{equation}
+  \left[\,B\!\left(\tfrac{\alpha}{2};\, x,\, n-x+1\right),\ B\!\left(1-\tfrac{\alpha}{2};\, x+1,\, n-x\right)\right],
+  \label{eq:cp}
+\end{equation}
+where $B(q;a,b)$ is the $q$ quantile of the beta distribution. Contrasts between arms on a proportion use the Mann--Whitney $U$ test across trials \cite{mannwhitney1947}, with the rank-biserial correlation as the effect size \cite{kerby2014}:
+\begin{equation}
+  r_{rb} = \frac{2U_1}{n_1 n_2} - 1,
+  \label{eq:rrb}
+\end{equation}
+where $U_1$ is the Mann--Whitney statistic of the first arm. A value of 1 means complete separation: every trial of the first arm ranks above every trial of the second.
+
+\subsection{Multiple comparisons}
+
+All reported $p$-values form one family and are adjusted with the Holm--Bonferroni procedure \cite{holm1979}. With $m$ tests ordered so that $p_{(1)} \le \dots \le p_{(m)}$, the adjusted value of the $i$-th is
+\begin{equation}
+  \tilde{p}_{(i)} = \max_{j \le i}\ \min\!\left\{1,\ (m-j+1)\,p_{(j)}\right\}.
+  \label{eq:holm}
+\end{equation}
+This controls the family-wise error rate without assuming independence between the tests.
+
+\section{Tools and Technologies}
+
+Table~\ref{tab:tools} lists the tools used in the study and the role each plays. All of them are open source. The choice of each was driven by the research design rather than by convenience. Node.js was chosen because its single-threaded event loop makes the placement of computation visible in latency \cite{nodejsdocs,davis2018sense}. Envoy and OPA were chosen because they are the most common sidecar and policy engine pair in zero-trust deployments and because Envoy exposes the fail-open setting as a single flag \cite{envoydocs,opaenvoy}. NGINX was chosen for the gateway because its request-rate limiter is simple, deterministic and widely deployed \cite{nginxdocs}. k6 was chosen because it supports open-loop, constant-arrival-rate load and custom metrics, which allow a per-risk confusion matrix to be written at the end of each run \cite{k6docs}. Docker Compose was chosen because it allows each arm to be started from one file with a different environment file \cite{dockercompose}.
+
+\begin{table}[t]
+\centering
+\caption{Tools and technologies used in the study}
+\label{tab:tools}
+\singlespacing
+\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Tool} & \textbf{Version} & \textbf{Role in the study}\\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Target application}}\\
+Node.js & 20 & Event-driven runtime of the FinTech API\\
+Express & 4.19 & HTTP routing and middleware for in-process enforcement\\
+jsonwebtoken & 9.0 & In-process JWT verification (arms S3, S3off)\\
+worker\_threads & Node.js 20 & Worker pool for offloaded verification (arm S3off)\\
+prom-client & 15.1 & Application metrics for Prometheus\\
+\multicolumn{3}{@{}l}{\textit{Enforcement layer}}\\
+NGINX & 1.27 & Edge gateway; \texttt{limit\_req} rate limiter (PEP-1)\\
+Envoy Proxy & 1.31 & Sidecar; JWT authentication and external authorization filters (PEP-2)\\
+Open Policy Agent & 0.68 (Envoy plugin) & Policy engine evaluating object- and function-level rules\\
+Rego & -- & Policy language for the authorization rules\\
+\multicolumn{3}{@{}l}{\textit{Infrastructure and observability}}\\
+Docker / Docker Compose & -- & Container runtime; one stack per arm via environment files\\
+Prometheus & 2.54 & Metrics collection for corroboration of decisions\\
+GNU Make, Bash & -- & Orchestration of calibration, sweeps and analysis\\
+\multicolumn{3}{@{}l}{\textit{Load generation and scoring}}\\
+Grafana k6 & -- & Open-loop labelled load; per-risk confusion matrix per run\\
+\multicolumn{3}{@{}l}{\textit{Analysis}}\\
+Python & 3.10+ & Analysis pipeline\\
+pandas, NumPy & 2.0, 1.24 & Ingestion and tidy data tables\\
+SciPy & 1.10 & ANOVA, Welch, Mann--Whitney and Clopper--Pearson computations\\
+Matplotlib & 3.7 & Figures\\
+\LaTeX & -- & Generated tables and macros for the report\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Project Structure}
+
+The testbed is organized as a single repository \cite{katha2026repo}. Fig.~\ref{fig:structure} shows its main folders and what each contains. The separation follows the request path: the application, the enforcement components, the load generator and the analysis each have their own folder, and the deployment files for each testbed are kept apart from the components they deploy. A Kubernetes and Istio variant of every arm is included in the repository for future work; the measurements reported in this thesis were all taken on the Docker Compose testbed.
+
+\begin{figure}[t]
+  \centering
+  \input{diagrams/project_structure}
+  \caption[Structure of the project repository]{Structure of the project repository. Each top-level folder corresponds to one layer of the study.}
+  \label{fig:structure}
+\end{figure}
+
+\section{Analysis Pipeline}
+
+Fig.~\ref{fig:pipeline} shows how raw result files become the numbers reported in Chapter~\ref{ch:results}. The ingestion step reads every result file into two tidy tables, one row per trial and one row per trial and risk, and stops if measured and synthetic files are mixed. The elbow step locates the saturation point of each arm. The statistics step runs the tests described in Section~\ref{sec:stats} and applies the Holm--Bonferroni correction. The final steps write the tables and figures and a set of \LaTeX{} macros, so that every number in the report is produced directly from the result files rather than copied by hand. A separate check produces a one-screen pass or fail report on provenance, false-positive rates and the expected block pattern.
+
+\begin{figure}[t]
+  \centering
+  \input{diagrams/analysis_pipeline}
+  \caption[Analysis pipeline]{Analysis pipeline from result files to reported tables, figures and statistics.}
+  \label{fig:pipeline}
+\end{figure}
+
+\section{Reproducibility and Ethics}
+
+The study was designed to be repeatable. The calibration, rate-limit derivation, sweep and analysis are run in a fixed order by make targets, because the order matters: the reference load must be measured before it sets the limits, and the limits must be set before the sweep. The attack tokens are minted deterministically, the data set is synthetic and fixed, and each arm is one environment file. The testbed, the attack corpus and the analysis code are publicly available \cite{katha2026repo}.
+
+All attack traffic was directed at the study's own isolated deployment. No real financial data, personal data or third-party system was involved, and the corpus contains no working exploit against any external system. It contains only the malformed tokens and unauthorized requests needed to test the testbed's own enforcement.

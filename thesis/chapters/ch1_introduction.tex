@@ -1,0 +1,81 @@
+\chapter{Introduction}
+\label{ch:intro}
+
+\section{Background}
+
+For most of the history of enterprise computing, security rested on a perimeter. A request that arrived from inside the corporate network was treated as more trustworthy than one that arrived from outside, and the firewall did most of the work of deciding which was which. That model has not survived the move to cloud platforms, mobile clients and public application programming interfaces (APIs). A modern financial service is reached from phones, partner systems and other microservices, and an attacker who obtains a valid credential looks, at the network layer, exactly like a customer.
+
+Zero-trust architecture (ZTA) is the response to this change. Its central rule is that no request is trusted because of where it comes from: every request must be authenticated and authorized against policy before it reaches a resource. The reference architecture published by the National Institute of Standards and Technology (NIST) separates the decision about a request, taken by a policy engine, from the act of enforcing that decision, performed by a policy enforcement point (PEP) placed in the request path \cite{rose2020zta}. Later NIST guidance for cloud-native applications carries the same idea into service-to-service traffic and names the service mesh as a natural host for the PEP \cite{chandramouli2023sp207a}. Government maturity models then turn the principle into a checklist that organizations can be assessed against \cite{cisa2023ztmm}.
+
+These documents are clear about \emph{what} must happen to each request. They are much less specific about \emph{where} it should happen. The same policy, ``verify this token, then check that this principal may touch this object,'' can be enforced in at least three places, as Fig.~\ref{fig:placement-options} shows. It can run inside the application process as middleware. It can run in a sidecar proxy that sits next to the application, using a token-verification filter and a call to an external authorization service \cite{envoydocs,opaenvoy}. Or it can run at a shared edge gateway, where rate limits and transport security are usually configured already. Real deployments mix these options, and the mix is rarely the result of measurement.
+
+\begin{figure}[t]
+  \centering
+  \input{diagrams/placement_options}
+  \caption[The three candidate placements of the policy enforcement point]{The three candidate placements of the policy enforcement point (PEP) studied in this thesis. The policy is the same in every case; only the component that enforces it changes.}
+  \label{fig:placement-options}
+\end{figure}
+
+\section{Motivation: Why FinTech APIs}
+
+Financial technology (FinTech) services make the placement question sharper for three reasons. First, their APIs expose objects that belong to specific customers, such as accounts, transactions and transfers. The most damaging API flaw in this setting is not a forged password but a legitimate customer reading or moving another customer's money. The OWASP API Security Top 10 ranks exactly this flaw, broken object level authorization, as the first risk on its list \cite{owaspapi2023}. Second, payment systems run under strict latency objectives, so every millisecond added to the request path is visible to product teams and is often negotiated away. Third, the industry is regulated. The Payment Card Industry Data Security Standard (PCI DSS) requires that access decisions be enforced and logged, but it says nothing about which component should enforce them \cite{pcidss401}. An assessor can therefore confirm that enforcement exists without being able to judge whether it was placed well.
+
+Many FinTech back ends are also built on event-driven runtimes such as Node.js, where a single thread runs an event loop that serves all requests \cite{nodejsdocs}. In such a runtime, any work that runs on the loop delays every request queued behind it. Cryptographic signature verification is that kind of work. Where it runs is therefore not only a security decision but also a capacity decision, and the two cannot be separated without measuring both at once.
+
+\section{Problem Statement}
+
+Without measurement, a simple belief tends to guide placement decisions. Call it the \emph{folk model}: enforcement buys security with latency, so a team under a latency objective should enforce as little as it can defend. The belief is reasonable on its face. Signature verification costs computation, mutual TLS adds handshakes, and an external authorization call adds a network hop. Published service-mesh benchmarks confirm that mesh overhead is real and depends strongly on the implementation \cite{bremlerbarr2024mtls,zhu2023sidecars}. Resource managers for microservices treat per-service latency as the budget from which everything else is paid \cite{zhang2024ursa}.
+
+What is missing is a test of the folk model in the form that matters to a practitioner: for a fixed set of risks, which placement gives the most security coverage per millisecond of tail latency, and does that ranking still hold when the service approaches saturation? Answering this question requires two things that existing studies do not provide together.
+
+The first is that both axes must be measured on the same runs. A latency study alone cannot say what the latency bought, and a security study alone, whether it uses static analysis or a taxonomy of disclosed vulnerabilities, cannot say what the protection cost \cite{wu2026bolaz,kaur2026bola}.
+
+The second is a control that comparisons usually omit. Real enforcement points sit behind rate limiters, and a limiter sheds requests when load is high. If an enforcing configuration is compared against an unlimited baseline, part of every measured difference is caused by the limiter, and part of the apparent security benefit is simply attack traffic being dropped for capacity reasons. Without a baseline that carries the same limiter, shedding can be mistaken for protection.
+
+The problem addressed by this thesis is therefore the absence of controlled, joint measurements of security efficacy and tail latency for different PEP placements in an event-driven API, under realistic load and under the failure of the components on which enforcement depends.
+
+\section{Research Questions}
+\label{sec:rqs}
+
+The study is organized around five research questions (RQs).
+
+\begin{description}[leftmargin=1.2cm,style=nextline,itemsep=2pt]
+  \item[RQ1] What is the tail-latency cost of each enforcement placement, and does moving token verification out of the event loop change the capacity of the service?
+  \item[RQ2] Once token verification has been moved to a sidecar, does the choice of signature algorithm (RS256 or ES256) still affect tail latency?
+  \item[RQ3] Where is the saturation elbow of the service, and how does a model-derived rate limit trade availability for legitimate users against protection from resource exhaustion?
+  \item[RQ4] Which OWASP API risks does each placement actually cover once request shedding by the limiter is controlled for?
+  \item[RQ5] Does a fail-open external authorization setting create an authorization bypass, either under load or when the policy engine becomes unavailable?
+\end{description}
+
+\section{Objectives}
+
+The specific objectives of the thesis are as follows.
+
+\begin{enumerate}[label=(\roman*),itemsep=2pt]
+  \item To build a configuration-driven FinTech API testbed in which the placement of the PEP is the only variable that changes between experimental arms, while the application image stays the same.
+  \item To build a labelled adversarial workload based on the OWASP API Security Top 10, so that every request carries its ground truth before it is sent and each run produces a per-risk confusion matrix.
+  \item To measure security efficacy and tail latency on the same runs across a load grid centred on a calibrated saturation point.
+  \item To include a rate-limit-matched control so that enforcement can be separated from request shedding.
+  \item To test the behaviour of fail-open and fail-closed external authorization both under load and under a policy-engine outage.
+  \item To analyse the results with statistical methods that respect the trial as the independent unit, and to turn them into practical deployment guidance.
+\end{enumerate}
+
+\section{Scope of the Study}
+
+The study is deliberately narrow so that its comparisons are clean. The target is a single Node.js service that represents the account, transaction, transfer and administration functions of a FinTech API. Five risks from the OWASP API Security Top 10 (2023) are instrumented as executable probes, together with the exceptional-conditions risk A10 from the OWASP Top 10:2025 \cite{owasp2025a10}. All measurements are taken on a single host under Docker Compose. The study does not measure the cryptographic cost of mutual TLS between sidecars, because that cannot be realized faithfully on one host; for that cost it relies on published mesh benchmarks \cite{bremlerbarr2024mtls}. Multi-hop call chains, multi-host clusters and production traffic are outside the scope and are discussed as future work in Chapter~\ref{ch:conclusion}.
+
+\section{Contributions}
+
+The thesis makes the following contributions.
+
+\begin{enumerate}[itemsep=2pt]
+  \item \textbf{A controlled measurement design for PEP placement.} Thirteen enforcement arms are produced from one application image by changing configuration only, and each arm is evaluated for both security efficacy and tail latency on the same traffic.
+  \item \textbf{A rate-limit-matched control.} An arm that enforces nothing but carries the same gateway limiter as the enforcing arms makes it possible to tell real enforcement apart from load shedding. The thesis shows that without this control, request shedding would have been reported as partial authorization coverage.
+  \item \textbf{Evidence against the folk model.} In the regime measured, moving enforcement out of the application process improved coverage and tail latency together, so the expected security and performance trade-off did not appear where it is usually sought.
+  \item \textbf{Evidence on where the real trade-offs lie.} The trade-offs that did appear are internal to security: availability for legitimate users against protection from floods, and continuity of enforcement against the availability of the policy engine. The second is invisible to load testing and appears only under dependency failure.
+  \item \textbf{An open artefact.} The testbed, attack corpus and analysis pipeline are publicly available \cite{katha2026repo}, and the analysis refuses to mix measured and synthetic results.
+\end{enumerate}
+
+\section{Organization of the Thesis}
+
+The rest of this thesis is organized into four chapters. Chapter~\ref{ch:literature} reviews zero-trust architecture, the mechanisms used to enforce it in microservices, research on API security, research on the performance of these mechanisms, and work on load shedding and failure testing. It ends with a comparison of the closest related studies and states the research gap. Chapter~\ref{ch:method} presents the methodology and the tools used, including the threat model, the testbed architecture, the enforcement arms, the workload, the metrics, the queueing model behind the reference load, the statistical design and the software stack. Chapter~\ref{ch:results} reports the results for each research question and discusses their meaning, the deployment guidance they support, and the threats to their validity. Chapter~\ref{ch:conclusion} concludes the thesis, answers the research questions directly, states the limitations, and sets out future work.

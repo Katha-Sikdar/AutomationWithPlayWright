@@ -1,0 +1,16 @@
+% Fig 3.7: analysis pipeline
+\begin{tikzpicture}[node distance=6mm]
+  \node[box=cGrey, minimum width=24mm, minimum height=16mm] (raw) {\textbf{570}\\\footnotesize result files\\\footnotesize(JSON)};
+  \node[box=cBlue, right=of raw, minimum width=25mm, minimum height=16mm] (ing) {\textbf{Ingest}\\\footnotesize tidy runs,\\\footnotesize tidy cells};
+  \node[box=cBlue, right=of ing, minimum width=22mm, minimum height=16mm] (elb) {\textbf{Elbow}\\\footnotesize\lamstar, $p_{99}$\\\footnotesize vs load};
+  \node[box=cBlue, right=of elb, minimum width=25mm, minimum height=16mm] (sta) {\textbf{Statistics}\\\footnotesize ANOVA, Welch,\\\footnotesize M--W, C--P, Holm};
+  \node[box=cTeal, right=of sta, minimum width=24mm, minimum height=16mm] (out) {\textbf{Outputs}\\\footnotesize tables, figures,\\\footnotesize \LaTeX{} macros};
+  \draw[flow] (raw) -- (ing);
+  \draw[flow] (ing) -- (elb);
+  \draw[flow] (elb) -- (sta);
+  \draw[flow] (sta) -- (out);
+  \node[box=cRed, below=9mm of ing, minimum width=25mm, font=\footnotesize] (guard) {refuse mixed\\measured + synthetic};
+  \draw[dflow] (ing) -- (guard);
+  \node[box=cOrange, below=9mm of sta, minimum width=25mm, font=\footnotesize] (chk) {check: provenance,\\FPR, block pattern};
+  \draw[dflow] (sta) -- (chk);
+\end{tikzpicture}

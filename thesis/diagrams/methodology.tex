@@ -1,0 +1,24 @@
+% Fig 3.1: research methodology
+\begin{tikzpicture}[node distance=5mm]
+  \node[phase] (p1) {\textbf{1}\\Threat model\\and risk set};
+  \node[phase, right=of p1] (p2) {\textbf{2}\\Testbed and\\13 arms};
+  \node[phase, right=of p2] (p3) {\textbf{3}\\Calibrate \lamstar\\(no limiter)};
+  \node[phase, right=of p3] (p4) {\textbf{4}\\Labelled load\\sweep};
+  \node[phase, below=17mm of p4, fill=cTealL, draw=cTeal] (p5) {\textbf{5}\\Per-run\\scoring};
+  \node[phase, left=of p5, fill=cTealL, draw=cTeal] (p6) {\textbf{6}\\Statistical\\analysis};
+  \node[phase, left=of p6, fill=cOrangeL, draw=cOrange] (p7) {\textbf{7}\\Findings and\\guidance};
+  \draw[flow] (p1) -- (p2);
+  \draw[flow] (p2) -- (p3);
+  \draw[flow] (p3) -- (p4);
+  \draw[flow] (p4) -- (p5);
+  \draw[flow] (p5) -- (p6);
+  \draw[flow] (p6) -- (p7);
+  \draw[dflow] (p3.north) to[out=35,in=145] node[lbl, above] {sets rate limits} (p4.north);
+  \node[lbl, below=1mm of p1, text width=26mm] {OWASP API1, 2, 4,\\5, 8 and A10};
+  \node[lbl, below=1mm of p2, text width=26mm] {one image,\\config only};
+  \node[lbl, below=1mm of p3, text width=26mm] {grid 0.5 to 1.5\,\lamstar};
+  \node[lbl, right=1mm of p4, text width=12mm, anchor=west] {570\\runs};
+  \node[lbl, below=1mm of p5, text width=26mm] {confusion matrix\\+ latency};
+  \node[lbl, below=1mm of p6, text width=26mm] {per-trial unit,\\Holm corrected};
+  \node[lbl, below=1mm of p7, text width=26mm] {RQ1 to RQ5};
+\end{tikzpicture}

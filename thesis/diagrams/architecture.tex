@@ -1,0 +1,17 @@
+% Fig 3.2: testbed architecture and request path
+\begin{tikzpicture}[node distance=6mm]
+  \node[box=cGrey, minimum width=24mm, minimum height=20mm] (k6) {\textbf{k6}\\\footnotesize open-loop\\\footnotesize 60\% benign\\\footnotesize 40\% attack\\\footnotesize(labelled)};
+  \node[box=cOrange, right=9mm of k6, minimum width=26mm, minimum height=20mm] (gw) {\textbf{NGINX}\\\footnotesize gateway\\\footnotesize\texttt{limit\_req}\\[2pt]\footnotesize\textit{PEP-1}};
+  \node[box=cTeal, right=9mm of gw, minimum width=30mm, minimum height=20mm] (env) {\textbf{Envoy}\\\footnotesize sidecar\\\footnotesize\texttt{jwt\_authn}\\\footnotesize\texttt{ext\_authz}\\[2pt]\footnotesize\textit{PEP-2}};
+  \node[box=cBlue, right=9mm of env, minimum width=30mm, minimum height=20mm] (app) {\textbf{Node.js API}\\\footnotesize Express, event loop\\\footnotesize optional in-process\\\footnotesize JWT + authz\\[2pt]\footnotesize\textit{PEP-3}};
+  \node[box=cTeal, below=13mm of env, minimum width=30mm, minimum height=11mm] (opa) {\textbf{OPA}\\\footnotesize\texttt{authz.rego}};
+  \node[box=cGrey, below=13mm of app, minimum width=30mm, minimum height=11mm] (prom) {\textbf{Prometheus}\\\footnotesize metrics};
+  \node[box=cGrey, below=13mm of k6, minimum width=24mm, minimum height=11mm] (res) {\footnotesize result file\\\footnotesize per run (JSON)};
+  \draw[flow] (k6) -- (gw);
+  \draw[flow] (gw) -- node[lbl, above, font=\scriptsize] {S4--S6} (env);
+  \draw[flow] (env) -- (app);
+  \draw[flow, <->] (env) -- node[lbl, right] {allow/deny} (opa);
+  \draw[flow] (app) -- (prom);
+  \draw[flow] (k6) -- (res);
+  \draw[dflow] (gw.north) -- ++(0,7mm) -| node[lbl, above, pos=0.25] {S0--S3: gateway to application directly} (app.north);
+\end{tikzpicture}

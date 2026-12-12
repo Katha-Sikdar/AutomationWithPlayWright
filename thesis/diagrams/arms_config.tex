@@ -1,0 +1,22 @@
+% Fig 3.3: one image, thirteen arms
+\begin{tikzpicture}[node distance=3mm]
+  \node[box=cBlue, minimum width=24mm, minimum height=30mm] (img) {\textbf{One image}\\\footnotesize\texttt{zta-fintech-api}\\[3pt]\footnotesize same code,\\\footnotesize same data,\\\footnotesize same host};
+  % knobs
+  \node[box=cGrey, right=8mm of img.north east, anchor=north west, minimum width=50mm, font=\footnotesize] (k1) {\texttt{JWT\_MODE}: none / app / delegated};
+  \node[box=cGrey, below=of k1, minimum width=50mm, font=\footnotesize] (k2) {\texttt{AUTH\_MODE}: none / app / delegated};
+  \node[box=cGrey, below=of k2, minimum width=50mm, font=\footnotesize] (k3) {\texttt{JWT\_ALG}: RS256 / ES256};
+  \node[box=cGrey, below=of k3, minimum width=50mm, font=\footnotesize] (k4) {\texttt{OFFLOAD\_CRYPTO}: on / off};
+  \node[box=cGrey, below=of k4, minimum width=50mm, font=\footnotesize] (k5) {Envoy: jwt / authz / fail-open};
+  \node[box=cGrey, below=of k5, minimum width=50mm, font=\footnotesize] (k6) {Gateway limit; OPA up / down};
+  \node[draw=cGrey, dashed, rounded corners=3pt, fit=(k1)(k6), inner sep=2.5mm, label={[lbl]north:environment file}] (knobs) {};
+  % arms
+  \node[box=cGrey,   right=8mm of k1.east, anchor=west, minimum width=42mm, font=\footnotesize] (a1) {Baselines: S0, S0rl, S1, S2};
+  \node[box=cBlue,   below=of a1, minimum width=42mm, font=\footnotesize] (a2) {In-process: S3, S3off};
+  \node[box=cTeal,   below=of a2, minimum width=42mm, font=\footnotesize] (a3) {Sidecar JWT: S4, S4es};
+  \node[box=cTeal,   below=of a3, minimum width=42mm, font=\footnotesize] (a4) {Sidecar + OPA: S5, S6};
+  \node[box=cOrange, below=of a4, minimum width=42mm, font=\footnotesize] (a5) {Fail-open: S6fo};
+  \node[box=cRed,    below=of a5, minimum width=42mm, font=\footnotesize] (a6) {Outage: S6oc, S6fooc};
+  \node[draw=cGrey, dashed, rounded corners=3pt, fit=(a1)(a6), inner sep=2.5mm, label={[lbl]north:13 enforcement arms}] (arms) {};
+  \draw[flow] (img.east) -- (knobs.west |- img.east);
+  \draw[flow] (knobs.east) -- (arms.west);
+\end{tikzpicture}

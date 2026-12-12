@@ -1,0 +1,27 @@
+% Fig 3.5: experimental design grid
+\begin{tikzpicture}[x=15mm, y=5.2mm]
+  \def\arms{S0,S0rl,S1,S2,S3,S3off,S4,S4es,S5,S6,S6fo}
+  \def\loads{0.5,0.9,1.0,1.2,1.5}
+  \foreach \l [count=\c] in \loads {
+    \node[font=\footnotesize\bfseries] at (\c, 1.2) {\l\,\lamstar};
+  }
+  \foreach \a [count=\r] in \arms {
+    \node[font=\footnotesize, anchor=east] at (0.45, -\r+1) {\a};
+    \foreach \l [count=\c] in \loads {
+      \node[draw=cBlue, fill=cBlueL, minimum width=13mm, minimum height=4.2mm, font=\scriptsize, inner sep=0pt] at (\c, -\r+1) {10 trials};
+    }
+  }
+  \foreach \a [count=\r] in {S6oc,S6fooc} {
+    \node[font=\footnotesize, anchor=east] at (0.45, -\r-11+0.6) {\a};
+    \node[draw=cRed, fill=cRedL, minimum width=13mm, minimum height=4.2mm, font=\scriptsize, inner sep=0pt] at (3, -\r-11+0.6) {10 trials};
+    \foreach \c in {1,2,4,5} {
+      \node[draw=cGreyL, minimum width=13mm, minimum height=4.2mm, font=\scriptsize, text=cGrey!60, inner sep=0pt] at (\c, -\r-11+0.6) {--};
+    }
+  }
+  \draw[cGrey, line width=0.5pt] (0.2,-10.75) -- (5.55,-10.75);
+  \node[font=\footnotesize, anchor=west, align=left] at (5.7,-4) {11 arms $\times$ 5 loads\\$\times$ 10 trials\\$=$ 550 runs};
+  \node[font=\footnotesize, anchor=west, align=left, text=cRed] at (5.7,-12) {2 outage arms\\$\times$ 1 load $\times$ 10\\$=$ 20 runs};
+  \node[font=\small\bfseries, anchor=west] at (5.7,-14.2) {Total: 570 runs};
+  \node[font=\footnotesize, anchor=west, text=cGrey] at (5.7,-15.3) {5{,}603{,}179 scored requests};
+  \node[font=\footnotesize, text=cGrey] at (3, 2.3) {offered load (\lamstar{} $=250$ req/s)};
+\end{tikzpicture}

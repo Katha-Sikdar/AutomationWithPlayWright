@@ -1,0 +1,20 @@
+# Thesis: Measuring the Security and Performance Impact of Zero-Trust Enforcement Placement in Event-Driven FinTech APIs
+
+LaTeX source of the thesis book, formatted to the BUP CSE *Guidelines for Thesis and Project Report* (Feb. 2026):
+A4, Times 12 pt, double spacing, margins 35 mm left and 25 mm elsewhere, centred upper-case 14 pt chapter titles,
+per-chapter figure/table/equation numbering, roman-numbered preliminary pages, IEEE references in order of citation.
+
+- `main.pdf`: the compiled thesis.
+- `details.tex`: **edit this first**: name, ID, roll, session, degree, supervisor, board, dates; `\graduatetrue` / `\graduatefalse` switches between the Annex-II and Annex-III approval page.
+- `chapters/`: the five chapters and the appendices.
+- `frontmatter/`: cover, title, approval, declaration, dedication, acknowledgement, abstract, abbreviations.
+- `diagrams/`: TikZ diagrams (architecture, methodology, project structure, etc.).
+- `scripts/make_figures.py`: regenerates the four data charts in `figures/` (values copied from the submitted paper).
+- `references.bib`: bibliography.
+
+Build:
+
+```bash
+python3 scripts/make_figures.py
+latexmk -pdf main.tex
+```

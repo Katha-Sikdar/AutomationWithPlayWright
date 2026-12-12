@@ -1,0 +1,21 @@
+% Fig 2.1: NIST ZTA logical components
+\begin{tikzpicture}[node distance=8mm]
+  % control plane
+  \node[box=cBlue, minimum width=34mm, minimum height=11mm] (pe) {Policy Engine (PE)};
+  \node[box=cBlue, right=12mm of pe, minimum width=34mm, minimum height=11mm] (pa) {Policy Administrator (PA)};
+  \draw[flow, <->] (pe) -- (pa);
+  \node[draw=cBlue, dashed, rounded corners=3pt, fit=(pe)(pa), inner sep=4mm,
+        label={[lbl]north:Policy decision point (control plane)}] (pdp) {};
+  % data plane
+  \node[box=cGrey, below=26mm of pe.south west, anchor=north west, minimum width=26mm, minimum height=11mm, xshift=-14mm] (subj) {Subject\\\footnotesize(user, service)};
+  \node[box=cTeal, right=10mm of subj, minimum width=34mm, minimum height=11mm] (pep) {Policy Enforcement\\Point (PEP)};
+  \node[box=cGrey, right=10mm of pep, minimum width=30mm, minimum height=11mm] (res) {Enterprise\\resource};
+  \draw[flow] (subj) -- (pep);
+  \draw[flow] (pep) -- (res);
+  \draw[flow, <->] (pa.south) |- ($(pep.north)+(0,6mm)$) -- (pep.north);
+  \node[lbl, fill=white] at ($(pep.north)+(0,10mm)$) {allow / deny, session setup};
+  \node[lbl, below=1mm of pep] {data plane (untrusted path)};
+  % inputs
+  \node[box=cGrey, left=10mm of pe, font=\footnotesize, align=left, minimum height=11mm] (in) {Identity, device state,\\threat intelligence,\\access policy};
+  \draw[flow] (in) -- (pe);
+\end{tikzpicture}

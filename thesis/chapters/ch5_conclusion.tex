@@ -1,0 +1,44 @@
+\chapter{Conclusion and Future Work}
+\label{ch:conclusion}
+
+\section{Summary of the Study}
+
+This thesis asked where zero-trust policy should be enforced in an event-driven FinTech API, and what that choice costs and buys. Zero-trust guidance requires every request to be authenticated and authorized but leaves the placement of the policy enforcement point open, and in practice the choice is guided by an untested belief that enforcement buys security with latency.
+
+To test that belief, the study built a configuration-driven testbed in which one application image was deployed under thirteen enforcement arms, with the placement of the enforcement point as the only manipulated variable. An open-loop generator drove each arm with a mix of benign traffic and labelled attacks drawn from the OWASP API Security Top 10 and the A10 risk of the OWASP Top 10:2025, so that every run produced a per-risk confusion matrix and a latency distribution from the same traffic. Offered load was swept on a grid centred on a calibrated saturation elbow, a rate-limit-matched control separated enforcement from request shedding, and two further arms tested external authorization with the policy engine unavailable. The analysis treated the trial as the independent unit and corrected all reported tests for multiple comparisons.
+
+\section{Answers to the Research Questions}
+
+\textbf{RQ1 (placement and tail latency).} Placement was not a trade-off in the regime measured. Moving token verification out of the event loop into a sidecar shortened the tail rather than lengthening it, and the sidecar arms never reached the saturation elbow within the swept range. Moving verification to a worker-thread pool inside the process made the tail longer, not shorter.
+
+\textbf{RQ2 (signature algorithm).} Once verification was in the sidecar, no difference between RS256 and ES256 was detectable in tail latency or coverage. At this placement, the algorithm should be chosen for key management and interoperability, not for speed.
+
+\textbf{RQ3 (elbow and adaptive limit).} A flood-only limit set below the offered load produced the same high false-positive rate in four arms with very different enforcement, showing that the limiter rather than the enforcement point was denying legitimate users. A model-derived limit just above the elbow restored availability for legitimate users but removed protection against floods. The real trade-off here lies between two security properties.
+
+\textbf{RQ4 (coverage).} Sidecar token verification covered broken authentication and misconfiguration but not authorization. Its apparent partial blocking of authorization attacks was reproduced by an arm that enforced nothing behind the same limiter, so it was request shedding. Adding external authorization through a policy engine raised coverage to the level of in-process enforcement.
+
+\textbf{RQ5 (fail-open).} Fail-open and fail-closed external authorization could not be told apart under load, because the limiter shed load before the policy path saturated. Under a policy-engine outage, the fail-closed arm held every risk, while the fail-open arm served a large share of authorization-violating requests without any error or latency signal. This is a silent bypass that only dependency-failure testing can reveal.
+
+\section{Contributions}
+
+The thesis contributes a controlled measurement design in which placement is the only manipulated variable and both security and performance are measured on the same runs; a rate-limit-matched control that prevents shedding from being reported as protection; evidence that, in an event-driven API, sidecar enforcement with external authorization dominates in-process enforcement; evidence that the trade-offs that matter are internal to security; and an open testbed, attack corpus and analysis pipeline that others can use to repeat or extend the study \cite{katha2026repo}.
+
+\section{Limitations}
+
+Three limitations bound what the study can claim. First, the testbed is a single host under Docker Compose. The mesh arm approximates rather than measures mutual TLS, and multi-service call chains are absent. Second, the harness records one latency distribution per run rather than one per traffic class, so the capacity and composition components of the sidecar's advantage cannot be separated. Third, the outage arms were operated by hand rather than scripted, so the fail-open bypass is reported as an upper bound on enforcement rather than as a precise measurement. In addition, the load generator shares the host with the target, and block rate counts any non-2xx answer to an attack as a correct denial. Absolute latencies will not transfer to other hosts; the ordering of the arms and the qualitative fail-open result are what should transfer.
+
+\section{Future Work}
+
+Each limitation suggests a next step.
+
+\begin{enumerate}[itemsep=2pt]
+  \item \textbf{A multi-host mesh.} Repeating the sweep on Kubernetes with Istio and strict peer authentication would measure the cryptographic cost of mutual TLS directly and test whether the ordering of the arms survives a call chain in which every hop may repeat the decision \cite{bremlerbarr2024mtls,zhu2023sidecars}. The Kubernetes variants of every arm already exist in the project repository.
+  \item \textbf{Per-class latency.} Giving the benign stream its own latency percentiles is a small change to the load generator, and it would separate the capacity returned to legitimate users from the effect of fast rejections. This is the first change to make.
+  \item \textbf{Scripted dependency faults.} Making policy-engine failure a committed, timed arm of the sweep, alongside load, would turn the qualitative fail-open result into a measured one \cite{chen2025k8s,owotogbe2025chaos}. Partial failures, such as a slow rather than absent policy engine, deserve the same treatment.
+  \item \textbf{Richer policies and workloads.} Attribute-based policies of the kind described for service meshes \cite{chandramouli2021sp204b}, policies generated automatically from code \cite{li2021autoarmor}, and benchmark applications with many services \cite{gan2019deathstar} would test whether the findings hold when the policy and the application are larger.
+  \item \textbf{Adaptive limits that keep flood protection.} The RQ3 trade-off suggests combining a capacity-based limit with per-client limits or credit-based admission control \cite{cho2020breakwater,lyu2025ratelimit}, so that availability for legitimate users does not cost protection against floods.
+\end{enumerate}
+
+\section{Concluding Remarks}
+
+The assumed trade-off between security and performance did not appear where it is usually sought. Sidecar enforcement with external authorization matched the coverage of in-process enforcement while finishing its tail faster than a baseline that enforced nothing, and the in-process worker-pool remedy was slower than the implementation it was meant to improve. Sidecar token verification on its own left authorization uncovered, and the coverage it seemed to add was request shedding, which became visible only because a rate-limit-matched control was included. The trade-offs that did bind were internal to security: availability for legitimate users against resistance to floods, and continuity of enforcement against the availability of the policy engine. Neither is visible on a latency axis, and neither is what the folk model tells a team to look for. The broader lesson is that zero-trust enforcement should be evaluated on the same runs for what it costs and what it buys, against controls that rule out the obvious alternative explanations, and under the failures of the components it depends on.

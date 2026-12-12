@@ -1,0 +1,148 @@
+\chapter{Literature Review}
+\label{ch:literature}
+
+This chapter reviews the work on which the study builds. It begins with the zero-trust model and the logical components it defines, then turns to the mechanisms that enforce zero-trust policy in microservice systems. It then reviews research on API security risks, research on the performance cost of security mechanisms, and research on load shedding and failure testing. The chapter closes with a structured comparison of the closest related studies and a statement of the gap this thesis fills.
+
+\section{Zero-Trust Architecture}
+
+\subsection{Principles and logical components}
+
+NIST Special Publication 800-207 is the most widely cited definition of zero-trust architecture \cite{rose2020zta}. It rests on a small set of tenets: all data sources and computing services are resources; all communication is secured regardless of network location; access is granted per session; access is decided by dynamic policy; and the enterprise monitors the security posture of its assets. The publication describes a logical model with three core components, shown in Fig.~\ref{fig:nist-zta}. The \emph{policy engine} (PE) decides whether a subject may access a resource. The \emph{policy administrator} (PA) turns that decision into action by setting up or tearing down the communication path. The \emph{policy enforcement point} (PEP) sits in the data path, intercepts each request and allows or blocks it according to the decision. Together, the PE and PA form the policy decision point.
+
+\begin{figure}[t]
+  \centering
+  \input{diagrams/nist_zta}
+  \caption[Logical components of a zero-trust architecture]{Logical components of a zero-trust architecture, after the NIST model. The control plane decides; the PEP in the data plane enforces. This thesis studies where the PEP is placed.}
+  \label{fig:nist-zta}
+\end{figure}
+
+An important detail of the NIST model is that the PEP is a \emph{logical} role. The document states that it may be implemented as one component or split across several, for example an agent on the client and a gateway in front of the resource \cite{rose2020zta}. The model is intentionally neutral about placement. That neutrality is useful for a standard, but it leaves practitioners without guidance on the cost and benefit of each option.
+
+\subsection{Zero trust for cloud-native and microservice systems}
+
+NIST has extended the model to microservices in two further publications. SP 800-204B describes attribute-based access control for microservices using a service mesh, in which sidecar proxies act as PEPs and an authorization service provides decisions \cite{chandramouli2021sp204b}. SP 800-207A applies the zero-trust model to cloud-native applications spread across several locations, and it identifies identity-based segmentation and the service mesh as the natural means to enforce policy between services \cite{chandramouli2023sp207a}. The CISA Zero Trust Maturity Model then gives organizations a way to score their progress across identity, devices, networks, applications and data \cite{cisa2023ztmm}. In each of these documents, enforcement is assessed by whether it exists and how comprehensive it is, not by where it sits.
+
+\subsection{Surveys of zero-trust research}
+
+Several surveys summarize the field. Syed et al.\ review the fundamental tenets of zero trust and the technologies used to realize it, including authentication, access control, encryption, micro-segmentation and security automation, with particular attention to critical infrastructure \cite{syed2022zta}. Buck et al.\ conduct a multivocal review of academic and practitioner literature and find that academic work concentrates on architecture and performance improvement while practitioner work focuses on organizational benefits and migration; economic and user-centred studies are largely missing \cite{buck2021never}. Gambo and Almulhem apply a systematic review protocol to a decade of zero-trust research and organize it into a taxonomy of application domains, enabling technologies and open challenges \cite{gambo2026zta}. Across these surveys, measured comparisons of enforcement placement are rare.
+
+\section{Mechanisms for Enforcing Zero-Trust Policy}
+
+\subsection{Token-based authentication with JWT}
+
+In API systems, the identity of a caller is usually carried in a bearer token. The JSON Web Token (JWT) format defines a compact, signed set of claims, such as the subject, the role and the expiry time \cite{rfc7519}. The signature algorithm is named in the token header, and the JSON Web Algorithms specification defines the common choices, including RS256 (RSA signatures with SHA-256) and ES256 (elliptic-curve signatures on the P-256 curve with SHA-256) \cite{rfc7518}. Because the header is controlled by whoever creates the token, JWT has a known history of implementation flaws. The JWT Best Current Practices document lists several of them, including acceptance of the ``none'' algorithm and confusion between asymmetric and symmetric keys, where a server is tricked into verifying an HMAC signature using an RSA public key as the secret \cite{rfc8725}. Its main recommendation is that a verifier must pin the algorithms it accepts. These flaws are the basis of the broken-authentication probes used in this study.
+
+Verifying a JWT establishes \emph{who} is calling. It does not say \emph{what} that caller may do with a particular object. A valid token for customer A is still valid when customer A asks for customer B's account. This difference between authentication and authorization is central to the results of this thesis.
+
+\subsection{Sidecar proxies, external authorization and policy engines}
+
+A sidecar proxy runs next to each service instance and handles its network traffic. Envoy, the proxy used in Istio and many other meshes, provides an HTTP filter that verifies JWTs against a published key set, and a separate external authorization filter that sends request attributes to an authorization service and waits for an allow or deny answer \cite{envoydocs}. The Open Policy Agent (OPA) is commonly used as that service: it evaluates policies written in its Rego language and can run as an Envoy external authorization backend \cite{opaenvoy}. An important property of the external authorization filter is its behaviour when the authorization service cannot be reached. A single setting decides whether the filter then denies the request (fail-closed) or lets it through (fail-open) \cite{envoydocs}. This setting is the subject of RQ5.
+
+Research on policy for microservices has mostly focused on generating or managing policies rather than on placing their enforcement. Li et al.\ present AutoArmor, which extracts inter-service invocation logic by static analysis and generates fine-grained access control policies for the mesh, with small runtime overhead \cite{li2021autoarmor}. Pereira-Vale et al.\ review academic and practitioner sources on security in microservice-based systems and catalogue the mechanisms proposed to secure them, among which authentication and authorization are prominent \cite{pereiravale2021security}.
+
+\subsection{Service meshes and gateways as enforcement hosts}
+
+The service mesh has become the default home for zero-trust enforcement in cloud-native systems. Recent work strengthens different parts of it. Poudel et al.\ propose Mazu, which removes the need to trust the mesh control plane by replacing its certificate authority with an unprivileged principal, and report a small latency addition relative to mTLS-enabled Istio \cite{poudel2025mazu}. Alboqmi and Gamble compute a runtime trust score for each microservice from vulnerability assessments and use the mesh to act on it \cite{alboqmi2025trust}. Rajendran et al.\ combine federated identity with mesh-level enforcement for microservices \cite{rajendran2025zt}. At the edge, an industrial report by Mahto and Singh describes consolidating authentication and policy at a reverse proxy, and calls that proxy ``Tier-0'' infrastructure because every request depends on it \cite{mahto2025lessons}. This is an architectural statement of the dependency-failure problem measured in RQ5. In all of these works, placement is taken as given, and its cost is either assumed or reported only as an overhead without a security axis.
+
+\section{API Security Risks}
+
+\subsection{The OWASP API Security Top 10}
+
+The OWASP API Security Top 10 (2023) is the standard list of the most critical risks for APIs \cite{owaspapi2023}. Table~\ref{tab:owasp} lists the risks instrumented in this study and the enforcement layer that is, in principle, able to stop each one. The first and fifth risks, broken object level authorization (BOLA) and broken function level authorization (BFLA), are both authorization failures: the caller is authenticated but reaches an object or a function it should not. The second risk, broken authentication, is a failure to establish identity correctly. The 2025 edition of the general OWASP Top 10 adds A10, mishandling of exceptional conditions, which covers systems that fail in an unsafe state when something goes wrong \cite{owasp2025a10}. A fail-open authorization filter is a direct example of this risk.
+
+\begin{table}[t]
+\centering
+\caption{OWASP risks instrumented in this study and the layer able to stop each}
+\label{tab:owasp}
+\singlespacing
+\small
+\begin{tabularx}{\linewidth}{@{}l l X l@{}}
+\toprule
+\textbf{ID} & \textbf{Risk} & \textbf{What the probe does} & \textbf{Layer that can stop it}\\
+\midrule
+API1 & Broken object level authz. & Valid customer token reads another customer's account & Authorization (app or OPA)\\
+API2 & Broken authentication & Forged, expired, tampered or algorithm-confused token & Token verification\\
+API4 & Unrestricted resource consumption & Request flood & Gateway rate limiter\\
+API5 & Broken function level authz. & Valid customer token calls an admin-only route & Authorization (app or OPA)\\
+API8 & Security misconfiguration & Unauthenticated probe of a protected route & Token verification\\
+A10 & Mishandling of exceptional conditions & Valid token, cross-object request that must be denied at every load & Authorization, if it fails safe\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Research on authorization flaws}
+
+Because BOLA tops the OWASP ranking, it has attracted a growing body of research. Huang et al.\ present BolaRay, which combines SQL analysis and static analysis to infer the object-level authorization model of database-backed applications and to check whether each access enforces it; on 25 applications it found 193 true vulnerabilities, most of them previously unknown \cite{huang2024bolaray}. Wu et al.\ approach BOLA from a zero-trust angle, deriving attack surfaces and authorization boundaries by static analysis and reporting previously unknown vulnerabilities in real projects \cite{wu2026bolaz}. Kaur builds an empirical taxonomy from more than one hundred bug-bounty disclosures and confirms that most of them are genuine object-level authorization failures \cite{kaur2026bola}.
+
+\subsection{Research on API security testing}
+
+Black-box and grey-box testing of REST APIs is a related line of work. Du et al.\ present VoAPI2, which infers the function of each API operation from common keywords, generates stateful request sequences and uses feedback to detect vulnerabilities, finding new and known bugs in real-world APIs \cite{du2024voapi}. Corradini et al.\ automate the detection of mass-assignment vulnerabilities from an OpenAPI specification \cite{corradini2023mass}, and in later work they automate the detection of broken-authentication weaknesses, including unchecked token authenticity \cite{corradini2025authrest}. These studies are detection contributions. They show that authentication and authorization fail in structurally different ways, which is the distinction this thesis turns into a measurement, but they do not ask what it costs to enforce either boundary at run time.
+
+\section{Performance of Security Mechanisms}
+
+\subsection{Service-mesh overhead}
+
+The performance cost of meshes is well studied. Bremler-Barr et al.\ compare Istio, Istio Ambient, Linkerd and Cilium on a mutual-TLS test case and report large differences in latency and memory between implementations \cite{bremlerbarr2024mtls}. Zhu et al.\ dissect the overhead of service-mesh sidecars and present MeshInsight, which predicts the overhead of a given mesh configuration from per-component performance profiles \cite{zhu2023sidecars}. Both studies confirm that mesh overhead is real and implementation-specific. This thesis relies on them, rather than on its own single-host testbed, for any claim about the cost of mutual TLS. Neither study includes an adversary, so neither can say what the overhead buys.
+
+\subsection{Tail latency, microservice benchmarks and resource management}
+
+Dean and Barroso show that in large services, rare slow responses dominate user experience, because a request that fans out to many components waits for the slowest one \cite{dean2013tail}. For this reason, the 99th percentile ($p_{99}$) rather than the mean is the standard latency metric for services under objectives. Gan et al.\ provide DeathStarBench, an open benchmark suite of microservice applications used to study the hardware and software implications of microservice designs \cite{gan2019deathstar}. Zhang et al.\ present Ursa, which uses an analytical model to divide an end-to-end latency objective into per-service budgets and allocate resources accordingly \cite{zhang2024ursa}. Dashtbani and Tahvildari catalogue design, implementation and deployment choices that distort measurements of microservice benchmarks and auto-scalers \cite{dashtbani2025autoscaling}. None of these workloads contains an attacker.
+
+\subsection{Event-driven runtimes}
+
+In an event-driven runtime such as Node.js, one thread runs the event loop, and a separate pool of worker threads handles some blocking operations \cite{nodejsdocs}. Davis et al.\ show that this design creates a class of denial-of-service attack, event handler poisoning, in which a single expensive request blocks the loop for every other client, and propose first-class timeouts as a defence \cite{davis2018sense}. Their work makes clear that, in this kind of runtime, \emph{where} computation runs matters as much as how much of it there is. Signature verification on the event loop is exactly the kind of work their analysis warns about.
+
+\subsection{Queueing models and load generation}
+
+Queueing theory gives a simple explanation of why latency rises sharply near capacity. Kingman's heavy-traffic approximation for a single-server queue expresses the mean waiting time as the product of a utilization term, a variability term and the mean service time \cite{kingman1961}. The utilization term $\rho/(1-\rho)$ is almost flat at low load and grows without bound as utilization approaches one. Harchol-Balter gives a full treatment of these models for computer systems \cite{harcholbalter2013}, and recent work applies the same single-server view to software pipelines \cite{bournassenko2025queueing} and to microservice latency budgets \cite{zhang2024ursa}. Schroeder et al.\ show that the choice between open and closed load generators changes measured results substantially, even at the same load, because a closed generator slows down when the system slows down \cite{schroeder2006open}. Any study of behaviour near or beyond saturation should therefore use an open-loop generator.
+
+\section{Load Shedding, Overload Control and Failure Testing}
+
+\subsection{Rate limiting and overload control}
+
+Rate limiting protects a service from floods and from its own overload. Cho et al.\ present Breakwater, a server-driven admission control scheme that uses queueing delay as an overload signal and grants clients credits before they send requests \cite{cho2020breakwater}. Lyu et al.\ apply deep reinforcement learning to adapt rate limits in microservices across several objectives \cite{lyu2025ratelimit}. For a placement study, however, the limiter is a confound. A limiter drops attack traffic, which looks like enforcement, and drops benign traffic, which looks like a false positive. No placement comparison that we are aware of holds the limiter constant across the arms being compared.
+
+\subsection{Chaos engineering and dependency failure}
+
+Chaos engineering tests a system by deliberately injecting failures in production-like conditions, an approach popularized at Netflix \cite{basiri2016chaos}. Chen et al.\ inject container termination, network delay, packet loss and bandwidth faults into Kubernetes clusters across nearly twelve thousand scenarios \cite{chen2025k8s}. A study of 971 GitHub repositories that use the ten most common chaos tools finds that practice concentrates on network disruption and instance termination, while application-level faults are rarely injected \cite{owotogbe2025chaos}. A policy engine that is reachable but not answering is exactly such an application-level fault. Chapter~\ref{ch:results} shows that it is the condition under which enforcement placement stops being a performance question.
+
+\section{Comparison of Closely Related Work}
+
+A study that compares enforcement placements needs five properties: it must measure latency (Lat), measure efficacy against labelled attacks (Sec), compare placements (Plc), hold the rate limiter constant as a control (Ctl), and vary the health of dependencies (Dep). Table~\ref{tab:related} scores the closest related work against these properties.
+
+\begin{table}[t]
+\centering
+\caption{Closest related work against the five properties a placement comparison needs}
+\label{tab:related}
+\singlespacing
+\small
+\begin{tabular}{@{}l l c c c c c@{}}
+\toprule
+\textbf{Work} & \textbf{Contribution} & \textbf{Lat} & \textbf{Sec} & \textbf{Plc} & \textbf{Ctl} & \textbf{Dep}\\
+\midrule
+Bremler-Barr et al.\ \cite{bremlerbarr2024mtls} & Mesh mTLS benchmark & \cmark & \xmark & \pmark & \xmark & \xmark\\
+Zhu et al.\ \cite{zhu2023sidecars} & Sidecar overhead model & \cmark & \xmark & \pmark & \xmark & \xmark\\
+Zhang et al.\ \cite{zhang2024ursa} & Latency budgeting & \cmark & \xmark & \xmark & \xmark & \xmark\\
+Dashtbani and Tahvildari \cite{dashtbani2025autoscaling} & Auto-scaling pitfalls & \cmark & \xmark & \xmark & \xmark & \xmark\\
+Huang et al.\ \cite{huang2024bolaray} & BOLA detection & \xmark & \cmark & \xmark & \xmark & \xmark\\
+Wu et al.\ \cite{wu2026bolaz} & BOLA boundary analysis & \xmark & \cmark & \xmark & \xmark & \xmark\\
+Kaur \cite{kaur2026bola} & BOLA disclosure taxonomy & \xmark & \cmark & \xmark & \xmark & \xmark\\
+Du et al.\ \cite{du2024voapi} & REST API vuln.\ testing & \xmark & \cmark & \xmark & \xmark & \xmark\\
+Corradini et al.\ \cite{corradini2025authrest} & Broken-auth.\ testing & \xmark & \cmark & \xmark & \xmark & \xmark\\
+Poudel et al.\ \cite{poudel2025mazu} & Zero-trust mesh control plane & \cmark & \pmark & \xmark & \xmark & \xmark\\
+Lyu et al.\ \cite{lyu2025ratelimit} & Adaptive rate limiting & \cmark & \xmark & \xmark & \pmark & \xmark\\
+Mahto and Singh \cite{mahto2025lessons} & Proxy consolidation & \xmark & \pmark & \pmark & \xmark & \xmark\\
+Chen et al.\ \cite{chen2025k8s} & Kubernetes fault injection & \cmark & \xmark & \xmark & \xmark & \cmark\\
+Owotogbe et al.\ \cite{owotogbe2025chaos} & Chaos-practice survey & \xmark & \xmark & \xmark & \xmark & \cmark\\
+\midrule
+\textbf{This thesis} & \textbf{13 arms, one image} & \cmark & \cmark & \cmark & \cmark & \cmark\\
+\bottomrule
+\multicolumn{7}{@{}l}{\footnotesize \cmark\ yes,\quad \pmark\ partial,\quad \xmark\ no.}
+\end{tabular}
+\end{table}
+
+\section{Research Gap}
+
+The literature divides into two groups that rarely meet. Performance studies measure the cost of security mechanisms without an adversary, so they cannot say what the cost buys. Security studies detect or classify vulnerabilities without a cost axis, so they cannot say what enforcement costs at run time. Standards and surveys treat the placement of the PEP as an implementation choice and assess only whether enforcement exists. Work on rate limiting treats the limiter as a mechanism to tune, not as a confound to control, and work on failure testing rarely injects the application-level faults, such as a silent policy engine, that decide whether enforcement continues.
+
+As Table~\ref{tab:related} shows, no prior study combines latency, labelled security efficacy, a comparison of placements, a limiter-matched control and varied dependency health. This thesis fills that gap with a controlled measurement study in which the placement of the PEP is the only manipulated variable, and in which both axes are recorded from the same runs.

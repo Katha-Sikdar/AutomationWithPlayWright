@@ -1,0 +1,26 @@
+% Fig 3.6: repository structure
+\begin{tikzpicture}[
+  dir/.style={draw=cBlue, fill=cBlueL, rounded corners=2pt, font=\footnotesize\ttfamily, minimum width=26mm, anchor=west, inner sep=3pt},
+  desc/.style={font=\footnotesize, anchor=west, text=black, align=left},
+  row/.style={},
+]
+  \node[draw=cBlue, fill=cBlue, text=white, rounded corners=2pt, font=\small\ttfamily\bfseries, anchor=west, inner sep=4pt] (root) at (0,0) {Zero-Trust-Fintech-Architecture/};
+  \def\entries{%
+    app/{Node.js FinTech API: \texttt{server.js}, config knobs, authorization logic, worker pool, unit tests},
+    envoy/{Sidecar configurations: JWT only, JWT + ext\_authz (fail-closed), fail-open variant},
+    policy/{OPA policy \texttt{authz.rego} and OPA--Envoy plugin configuration},
+    gateway/{NGINX gateway with the \texttt{limit\_req} rate limiter},
+    compose/{Docker Compose stack and one environment file per arm (\texttt{scenarios/*.env})},
+    k8s/{Kubernetes + Istio overlays for every arm (future work)},
+    loadgen/{k6 driver, attack scripts per OWASP risk, labelled corpus, scoring},
+    scripts/{Token minting, calibration, rate-limit derivation, sweep runner},
+    analysis/{Python pipeline: ingest, elbow, statistics, tables, figures, provenance check},
+    results/{One JSON file per run; generated tables and figures},
+    paper/{Generated \LaTeX{} tables and macros},
+    docs/{Architecture, OWASP mapping and runbook}}
+  \foreach \d/\t [count=\i] in \entries {
+    \node[dir] (d\i) at (6mm, -\i*8.6mm) {\d};
+    \node[desc, text width=100mm] at (36mm, -\i*8.6mm) {\t};
+    \draw[cGrey, line width=0.6pt] (2.5mm, -\i*8.6mm+8.6mm-4.2mm) |- (d\i.west);
+  }
+\end{tikzpicture}

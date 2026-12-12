@@ -1,0 +1,26 @@
+% Fig 4.x: deployment guidance as a decision flow
+\begin{tikzpicture}[
+  q/.style={draw=cBlue, fill=cBlueL, rounded corners=8pt, line width=0.7pt, text width=56mm, align=center, font=\small, inner sep=4pt},
+  a/.style={draw=cTeal, fill=cTealL, rounded corners=2pt, line width=0.7pt, text width=50mm, align=center, font=\small, inner sep=4pt},
+  node distance=7mm,
+]
+  \node[box=cGrey, text width=56mm] (s) {Event-driven API that must enforce zero-trust policy};
+  \node[q, below=of s] (q1) {Is token verification running on the event loop?};
+  \node[a, right=14mm of q1] (a1) {Move it to a sidecar proxy, not to a worker-thread pool};
+  \node[q, below=of q1] (q2) {Does the enforcement point know who owns the object?};
+  \node[a, right=14mm of q2] (a2) {Add external authorization (policy engine) at the sidecar};
+  \node[q, below=of q2] (q3) {What happens if the policy engine stops answering?};
+  \node[a, right=14mm of q3, draw=cRed, fill=cRedL] (a3) {Set fail-closed; add the policy engine to fault-injection tests};
+  \node[q, below=of q3] (q4) {Is the benign false-positive rate acceptable at the reference load?};
+  \node[a, right=14mm of q4, draw=cOrange, fill=cOrangeL] (a4) {Derive limits from measured capacity; keep a separate flood control};
+  \node[box=cGrey, below=of q4, text width=56mm] (e) {Deploy, then re-test under load and under dependency failure};
+  \draw[flow] (s) -- (q1);
+  \draw[flow] (q1) -- node[lbl, right] {no} (q2);
+  \draw[flow] (q2) -- node[lbl, right] {yes} (q3);
+  \draw[flow] (q3) -- node[lbl, right] {it denies} (q4);
+  \draw[flow] (q4) -- node[lbl, right] {yes} (e);
+  \draw[flow] (q1) -- node[lbl, above, font=\scriptsize] {yes} (a1);
+  \draw[flow] (q2) -- node[lbl, above, font=\scriptsize] {no} (a2);
+  \draw[flow] (q3) -- node[lbl, above, font=\scriptsize] {it admits} (a3);
+  \draw[flow] (q4) -- node[lbl, above, font=\scriptsize] {no} (a4);
+\end{tikzpicture}

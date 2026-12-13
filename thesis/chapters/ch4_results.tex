@@ -66,7 +66,7 @@ The elbow column of Table~\ref{tab:outcomes} tells the same story. S3 and S3off 
 
 Once verification is offloaded to the sidecar, the difference between RS256 and ES256 is not detectable. S4 reached $p_{99} = 8.21$~ms and S4es reached $8.19$~ms, with Welch $t = 0.57$ over ten trials per arm, $p = 0.579$ and $d = 0.25$. Coverage was identical. This is reported as the null result it is. With ten trials per arm, the test constrains the effect to be small relative to the variation between trials; it does not prove the effect is zero.
 
-The practical consequence runs against a common heuristic. The two algorithms defined in \cite{rfc7518} have different cost profiles: RSA verification is cheap, while ECDSA offers much smaller keys and signatures, and the choice between them is often argued on speed. At this placement, the difference does not reach the tail. Algorithm choice should therefore follow key management, token size and interoperability, not latency.
+The practical consequence runs against a common heuristic. The two algorithms have different cost profiles: RSA verification is cheap, while ECDSA offers much smaller keys and signatures, and the choice between them is often argued on speed. At this placement, the difference does not reach the tail. Algorithm choice should therefore follow key management, token size and interoperability, not latency.
 
 \section{RQ3: The Saturation Elbow and the Adaptive Limit}
 \label{sec:rq3}
@@ -105,18 +105,18 @@ The rate-limit-matched control removes that reading entirely. S0rl enforces noth
 
 Adding external authorization closes the gap. S5 blocks object-level attacks at 1.000, with a 95\% interval across trials of $[0.692, 1.000]$, and function-level attacks at 1.000. Its coverage rises to 85.2\%, identical to application-layer enforcement. The contrast between S4 and S5 on object-level block rate shows complete separation: Mann--Whitney $U = 100$, Holm-adjusted $p = 1.20\times10^{-4}$, rank-biserial $r_{rb} = 1.00$. Every trial of S5 blocked more object-level attacks than every trial of S4.
 
-Object-level authorization failure is the most frequently disclosed class of API vulnerability \cite{wu2026bolaz,kaur2026bola,huang2024bolaray}, so this gap is not academic. Any deployment that treats ``the mesh handles auth'' as meaning ``the mesh handles authorization'' inherits the posture of S4.
+Object-level authorization failure is the most frequently disclosed class of API vulnerability \cite{owaspapi2023,huang2024bolaray,wu2026bolaz}, so this gap is not academic. Any deployment that treats ``the mesh handles auth'' as meaning ``the mesh handles authorization'' inherits the posture of S4.
 
 \section{RQ5: Fail-Open Under Load and Under Outage}
 \label{sec:rq5}
 
-The fail-open setting of the external authorization filter is a single boolean. When the call to the policy engine cannot complete, a fail-closed filter denies the request and a fail-open filter admits it, without any authorization decision having been made \cite{envoydocs}. The motivating hypothesis of RQ5 was that saturation alone would trigger the fail-open branch.
+The fail-open setting of the external authorization filter is a single boolean. When the call to the policy engine cannot complete, a fail-closed filter denies the request and a fail-open filter admits it, without any authorization decision having been made. The motivating hypothesis of RQ5 was that saturation alone would trigger the fail-open branch.
 
 \subsection{Under load, fail-open and fail-closed are indistinguishable}
 
 Under load, it did not. At the reference load, S6 and S6fo are indistinguishable on every axis. Both block object-level attacks and the A10 probe at 1.000. They have the same coverage (82.8\% and 82.8\%), the same benign false-positive rate (5.89\% and 5.90\%), the same elbow, and tail latencies within 0.2~ms of each other (16.62~ms and 16.74~ms). No separation appeared anywhere in the swept grid. The gateway limiter sheds excess load before the policy path saturates, so the fail-open branch is never taken.
 
-This negative result matters. The test that a performance-minded team would actually run is a load test, and that test certifies a fail-open mesh as safe. The fault that would expose it is rarely injected in practice \cite{owotogbe2025chaos}.
+This negative result matters. The test that a performance-minded team would actually run is a load test, and that test certifies a fail-open mesh as safe. The fault that would expose it is rarely injected in practice.
 
 \subsection{Under outage, fail-open becomes an authorization bypass}
 
@@ -129,11 +129,11 @@ Under a policy-engine outage, the two arms separate completely, as Fig.~\ref{fig
   \label{fig:outage}
 \end{figure}
 
-The residual blocking on the authorization risks in S6fooc is not fully explained. The outage was performed by the operator during each run, not by committed automation of the kind used in systematic fault-injection studies \cite{chen2025k8s}. It is therefore possible that part of each trial ran while the engine was still healthy. If so, the measured 0.389 overstates enforcement, and the real bypass is worse than measured rather than better. The value is reported as an upper bound on enforcement.
+The residual blocking on the authorization risks in S6fooc is not fully explained. The outage was performed by the operator during each run, not by committed automation of a fault-injection framework. It is therefore possible that part of each trial ran while the engine was still healthy. If so, the measured 0.389 overstates enforcement, and the real bypass is worse than measured rather than better. The value is reported as an upper bound on enforcement.
 
 \subsection{What the bypass means}
 
-Fail-open converts an availability incident in a dependency into an authorization bypass. It does so silently: no error is returned to any client, and there is no latency change to alert an operator. This is a concrete realization of OWASP A10:2025, mishandling of exceptional conditions \cite{owasp2025a10}, and the measured counterpart of the ``Tier-0'' observation about centralized proxy enforcement \cite{mahto2025lessons}. The risk cannot be discovered by load testing, only by dependency-failure testing. The policy engine therefore belongs in the fault catalogue alongside the pod and the network link \cite{basiri2016chaos,chen2025k8s,owotogbe2025chaos}.
+Fail-open converts an availability incident in a dependency into an authorization bypass. It does so silently: no error is returned to any client, and there is no latency change to alert an operator. This is a concrete realization of OWASP A10:2025, mishandling of exceptional conditions \cite{owasp2025a10}, and a concrete case of the dependency risk that external authorization introduces into the mesh pattern \cite{chandramouli2021sp204b}. The risk cannot be discovered by load testing, only by dependency-failure testing. The policy engine therefore belongs in the fault catalogue alongside the pod and the network link.
 
 \section{The Security and Performance Frontier}
 
@@ -152,13 +152,13 @@ The trade-offs that do exist are of a different kind. One is between availabilit
 
 \subsection{Why the folk model failed}
 
-The folk model treats security mechanisms as pure cost added to the request path. That view ignores two effects that the queueing model makes obvious. Work placed on the event loop competes with every other request, while work placed in front of the loop does not. And a component that rejects bad requests early also removes them from the queue. In an event-driven runtime under adversarial load, a well-placed enforcement point can therefore return capacity to the service rather than consume it. Davis et al.\ showed that the event loop is a shared resource whose blocking harms every client \cite{davis2018sense}; this study shows the constructive side of the same fact.
+The folk model treats security mechanisms as pure cost added to the request path. That view ignores two effects that the queueing model makes obvious. Work placed on the event loop competes with every other request, while work placed in front of the loop does not. And a component that rejects bad requests early also removes them from the queue. In an event-driven runtime under adversarial load, a well-placed enforcement point can therefore return capacity to the service rather than consume it. The event loop is a shared resource whose blocking harms every client; this study shows the constructive side of the same fact.
 
-The results also refine what is known from mesh benchmarks. Bremler-Barr et al.\ and Zhu et al.\ show that sidecars have real, implementation-dependent overhead \cite{bremlerbarr2024mtls,zhu2023sidecars}. Nothing here contradicts that. The point is that overhead measured without an adversary and without a single-threaded application behind the proxy is not the whole cost picture. When the application is the bottleneck, moving work into the sidecar can be a net gain.
+The results also refine what is known from mesh benchmarks. Zhu et al.\ show that sidecars have real, implementation-dependent overhead \cite{zhu2023sidecars}. Nothing here contradicts that. The point is that overhead measured without an adversary and without a single-threaded application behind the proxy is not the whole cost picture. When the application is the bottleneck, moving work into the sidecar can be a net gain.
 
 \subsection{Authentication is not authorization}
 
-The RQ4 results give an empirical form to a distinction that the security literature draws structurally. Detection studies show that broken authentication and broken object-level authorization fail in different ways and need different defences \cite{huang2024bolaray,du2024voapi,corradini2025authrest}. This study shows what that difference looks like at run time: a token filter stops every forged token and not a single legitimate customer reaching for someone else's account. Only a component with a model of object ownership, whether in-process middleware or an external policy engine, closes that gap.
+The RQ4 results give an empirical form to a distinction that the security literature draws structurally. Detection studies show that broken authentication and broken object-level authorization fail in different ways and need different defences \cite{huang2024bolaray,du2024voapi,corradini2023mass}. This study shows what that difference looks like at run time: a token filter stops every forged token and not a single legitimate customer reaching for someone else's account. Only a component with a model of object ownership, whether in-process middleware or an external policy engine, closes that gap.
 
 \subsection{The role of the control}
 
@@ -178,18 +178,18 @@ Four pieces of guidance follow from the results. They are summarized as a decisi
 \begin{enumerate}[itemsep=2pt]
   \item \textbf{Move the enforcement point out of the process, not off the main thread.} The worker-pool arm was the intuitive in-process fix and the slowest arm that enforced anything.
   \item \textbf{Do not equate token verification with authorization.} A mesh that validates JWTs covers authentication and nothing about which object a principal may touch. Closing that gap with external authorization did not cost tail latency in this study.
-  \item \textbf{Test the dependency-failure path, not only the load path.} Configure external authorization to fail closed, and include the policy engine in fault-injection tests \cite{chen2025k8s,owotogbe2025chaos}.
+  \item \textbf{Test the dependency-failure path, not only the load path.} Configure external authorization to fail closed, and include the policy engine in fault-injection tests \cite{owasp2025a10}.
   \item \textbf{Treat the false-positive rate as a security metric.} In payments, a high benign denial rate is an incident regardless of the attack numbers. Set rate limits from measured capacity and accept that loosening them moves flood protection elsewhere.
 \end{enumerate}
 
-For compliance, PCI DSS requires access decisions to be enforced and logged but is neutral about placement \cite{pcidss401}. The results suggest that an assessor should ask two further questions: which component took each decision, and what did it know about the object being accessed.
+For compliance, PCI DSS requires access decisions to be enforced and logged but is neutral about placement. The results suggest that an assessor should ask two further questions: which component took each decision, and what did it know about the object being accessed.
 
 \section{Threats to Validity}
 \label{sec:validity}
 
 \subsection{Internal validity}
 
-\textbf{The mTLS arm does not measure mTLS.} Sidecar-to-sidecar mutual TLS cannot be realized on the single-host testbed, where S0, S1 and S2 are configuration-identical and form an inadvertent set of three replicates. Two of them agree (14.35~ms and 14.03~ms). S2 diverges to 161.86~ms, with a maximum of 4,488.1~ms. This is read as an environmental excursion on a shared host, not as a cryptographic cost, and S2 is excluded from every inferential claim. It remains in Table~\ref{tab:outcomes} because dropping an arm after seeing its result would be worse practice than reporting it with its interpretation. For measured mesh mTLS cost, this thesis refers to published benchmarks \cite{bremlerbarr2024mtls,zhu2023sidecars}.
+\textbf{The mTLS arm does not measure mTLS.} Sidecar-to-sidecar mutual TLS cannot be realized on the single-host testbed, where S0, S1 and S2 are configuration-identical and form an inadvertent set of three replicates. Two of them agree (14.35~ms and 14.03~ms). S2 diverges to 161.86~ms, with a maximum of 4,488.1~ms. This is read as an environmental excursion on a shared host, not as a cryptographic cost, and S2 is excluded from every inferential claim. It remains in Table~\ref{tab:outcomes} because dropping an arm after seeing its result would be worse practice than reporting it with its interpretation. For measured mesh mTLS cost, this thesis refers to published measurements \cite{zhu2023sidecars}.
 
 \textbf{The limiter binds at the reference load.} The flood-only limit sat below the offered load at $1.0\times\lamstar$, which is why four arms report a benign false-positive rate near 25\%. The comparison remains valid because the limiter is held constant across S0rl, S3, S3off, S4, S4es and S5, but the absolute false-positive figures are not properties of the enforcement points, and the API4 block rates in those arms reflect limiter behaviour.
 
@@ -203,4 +203,4 @@ For compliance, PCI DSS requires access decisions to be enforced and logged but 
 
 \subsection{External validity}
 
-The testbed is a single host running Docker Compose, with the open-loop generator on the same host as the target. Above capacity, the shortfall therefore appears as dropped iterations rather than as served but slow requests. Deployment choices of this kind are known to distort microservice measurements \cite{dashtbani2025autoscaling}. Absolute latencies will not transfer to other hosts. What should transfer is the ordering of the arms and the qualitative fail-open result. The service is a single application without multi-hop call chains, in which each hop might repeat the enforcement decision, and the results should not be extended to such chains without further measurement.
+The testbed is a single host running Docker Compose, with the open-loop generator on the same host as the target. Above capacity, the shortfall therefore appears as dropped iterations rather than as served but slow requests. Deployment choices of this kind are known to distort microservice measurements \cite{zhang2024ursa}. Absolute latencies will not transfer to other hosts. What should transfer is the ordering of the arms and the qualitative fail-open result. The service is a single application without multi-hop call chains, in which each hop might repeat the enforcement decision, and the results should not be extended to such chains without further measurement.

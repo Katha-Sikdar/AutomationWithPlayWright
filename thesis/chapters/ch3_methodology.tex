@@ -18,13 +18,13 @@ Fig.~\ref{fig:methodology} shows the workflow in seven phases. The threat model 
 
 \section{Threat Model}
 
-The adversary reaches the public ingress of the API and holds valid credentials for at least one low-privilege principal, which is the usual starting position for authorization attacks \cite{kaur2026bola}. The adversary may mint, tamper with and replay tokens, may send requests at any rate, and may address any route. The adversary cannot compromise the host, read the signing keys or change the deployed policy. Insider attacks on the infrastructure, supply-chain attacks and attacks on the transport layer are out of scope. This model matches the way a FinTech API is typically exposed: customers authenticate through an identity provider and then call the API directly from mobile or web clients.
+The adversary reaches the public ingress of the API and holds valid credentials for at least one low-privilege principal, which is the usual starting position for authorization attacks \cite{huang2024bolaray}. The adversary may mint, tamper with and replay tokens, may send requests at any rate, and may address any route. The adversary cannot compromise the host, read the signing keys or change the deployed policy. Insider attacks on the infrastructure, supply-chain attacks and attacks on the transport layer are out of scope. This model matches the way a FinTech API is typically exposed: customers authenticate through an identity provider and then call the API directly from mobile or web clients.
 
 \section{Instrumented Risks and Attack Corpus}
 
 Five risks from the OWASP API Security Top 10 (2023) are instrumented as executable probes, together with A10 from the OWASP Top 10:2025, giving the six risks listed earlier in Table~\ref{tab:owasp}. Attack traffic rotates uniformly over the six, so each risk contributes an equal share of attack requests.
 
-\textbf{Broken authentication (API2)} is exercised with five adversarial tokens that are minted offline so that every run uses exactly the same corpus. They are listed in Table~\ref{tab:api2}. Each one is a token-authenticity failure of the kind that automated API authentication testing looks for \cite{corradini2025authrest}, and each is rejected by a correct verifier that pins the accepted algorithm, as the JWT best current practices require \cite{rfc8725}.
+\textbf{Broken authentication (API2)} is exercised with five adversarial tokens that are minted offline so that every run uses exactly the same corpus. They are listed in Table~\ref{tab:api2}. Each one is a token-authenticity failure of the kind that automated API security testing looks for \cite{du2024voapi}, and each is rejected by a correct verifier that pins the accepted algorithm.
 
 \begin{table}[t]
 \centering
@@ -111,7 +111,7 @@ S6fooc & S6fo, OPA down      & sidecar & OPA & 260 & Fail-open under outage (RQ5
 
 \section{Workload Generation}
 
-Load is generated with Grafana k6 \cite{k6docs} in open-loop, constant-arrival-rate mode. In an open-loop generator, new requests arrive at the configured rate regardless of how quickly the system answers, so offered load is a true independent variable and not a consequence of the system's speed. This matters because the study is concerned with behaviour at and beyond saturation, where a closed-loop generator would slow down with the system and hide the effect being measured \cite{schroeder2006open}.
+Load is generated with Grafana k6 in open-loop, constant-arrival-rate mode. In an open-loop generator, new requests arrive at the configured rate regardless of how quickly the system answers, so offered load is a true independent variable and not a consequence of the system's speed. This matters because the study is concerned with behaviour at and beyond saturation, where a closed-loop generator would slow down with the system and hide the effect being measured.
 
 Each iteration of the generator emits one labelled request. Forty percent of iterations are drawn from the attack corpus and the rest from a benign corpus that calls the same routes with correct credentials. The attack/benign split and the rotation across risks are both keyed to a globally unique iteration index. An earlier version of the generator used a per-virtual-user counter, which made the realized attack mix drift as the number of virtual users grew with offered load; using a global index removed that drift and made the confusion matrices comparable across load levels. Each run begins with a warm-up period of benign traffic that prepares the just-in-time compiler and the connection pools. Warm-up traffic is not scored, so that it cannot pad the benign denominator and flatter the false-positive rate.
 
@@ -168,7 +168,7 @@ that is, signed against the rate-limit-matched control rather than against the u
 
 \subsection{Why latency has an elbow}
 
-The application runs its business logic on a single thread, so it behaves as a single-server queue, the standard analytical device for software pipelines and microservice latency budgets \cite{zhang2024ursa,bournassenko2025queueing}. Let $\lambda$ be the arrival rate, $\mu$ the service rate, $\rho = \lambda/\mu$ the utilization, and $C_a^2$ and $C_s^2$ the squared coefficients of variation of the inter-arrival and service times. Kingman's approximation gives the mean waiting time in the queue as \cite{kingman1961}
+The application runs its business logic on a single thread, so it behaves as a single-server queue, the standard analytical device for software pipelines and microservice latency budgets \cite{zhang2024ursa}. Let $\lambda$ be the arrival rate, $\mu$ the service rate, $\rho = \lambda/\mu$ the utilization, and $C_a^2$ and $C_s^2$ the squared coefficients of variation of the inter-arrival and service times. Kingman's classical approximation gives the mean waiting time in the queue as
 \begin{equation}
   W_q \approx \left(\frac{\rho}{1-\rho}\right)\left(\frac{C_a^2 + C_s^2}{2}\right)\frac{1}{\mu}.
   \label{eq:kingman}
@@ -208,12 +208,12 @@ In the outage arms, the policy engine was made unavailable while the sidecar con
 
 \subsection{Latency}
 
-Tail latency at the elbow is compared with a one-way analysis of variance (ANOVA) across the arms that have a full latency sweep, with $\eta^2$ as the effect size. Because an omnibus test cannot say which arms differ, two contrasts were fixed before the analysis: S3 against S4 (does placement matter?) and S4 against S4es (does the algorithm matter once verification is offloaded?). Each contrast uses Welch's $t$-test, which does not assume equal variances \cite{welch1947}:
+Tail latency at the elbow is compared with a one-way analysis of variance (ANOVA) across the arms that have a full latency sweep, with $\eta^2$ as the effect size. Because an omnibus test cannot say which arms differ, two contrasts were fixed before the analysis: S3 against S4 (does placement matter?) and S4 against S4es (does the algorithm matter once verification is offloaded?). Each contrast uses Welch's $t$-test, which does not assume equal variances:
 \begin{equation}
   t = \frac{\bar{x}_1 - \bar{x}_2}{\sqrt{s_1^2/n_1 + s_2^2/n_2}},
   \label{eq:welch}
 \end{equation}
-where $\bar{x}_i$, $s_i^2$ and $n_i$ are the mean, variance and number of trials of $p_{99}$ in each arm. The effect size is Cohen's $d$ \cite{cohen1988}:
+where $\bar{x}_i$, $s_i^2$ and $n_i$ are the mean, variance and number of trials of $p_{99}$ in each arm. The effect size is Cohen's $d$:
 \begin{equation}
   d = \frac{\bar{x}_1 - \bar{x}_2}{s_p}, \qquad s_p = \sqrt{\frac{(n_1-1)s_1^2 + (n_2-1)s_2^2}{n_1+n_2-2}}.
   \label{eq:cohen}
@@ -221,12 +221,12 @@ where $\bar{x}_i$, $s_i^2$ and $n_i$ are the mean, variance and number of trials
 
 \subsection{Proportions}
 
-Proportions such as block rates need more care. The independent unit of the experiment is the trial, not the request. Requests within one run share a process, a warmed just-in-time compiler, a connection pool and a queue state, so they are not independent. Pooling the roughly $10^4$ requests of a cell as if they were independent would understate the variance by the design effect and push $p$-values towards zero for reasons that have nothing to do with the effect being tested. Every rate is therefore computed per trial and then summarized across trials. Intervals use the $t$ distribution across trials and fall back to the exact Clopper--Pearson bound when a cell is degenerate, for example when every trial blocks every attack \cite{clopper1934}. For $x$ successes in $n$ trials, the Clopper--Pearson interval is
+Proportions such as block rates need more care. The independent unit of the experiment is the trial, not the request. Requests within one run share a process, a warmed just-in-time compiler, a connection pool and a queue state, so they are not independent. Pooling the roughly $10^4$ requests of a cell as if they were independent would understate the variance by the design effect and push $p$-values towards zero for reasons that have nothing to do with the effect being tested. Every rate is therefore computed per trial and then summarized across trials. Intervals use the $t$ distribution across trials and fall back to the exact Clopper--Pearson bound when a cell is degenerate, for example when every trial blocks every attack. For $x$ successes in $n$ trials, the Clopper--Pearson interval is
 \begin{equation}
   \left[\,B\!\left(\tfrac{\alpha}{2};\, x,\, n-x+1\right),\ B\!\left(1-\tfrac{\alpha}{2};\, x+1,\, n-x\right)\right],
   \label{eq:cp}
 \end{equation}
-where $B(q;a,b)$ is the $q$ quantile of the beta distribution. Contrasts between arms on a proportion use the Mann--Whitney $U$ test across trials \cite{mannwhitney1947}, with the rank-biserial correlation as the effect size \cite{kerby2014}:
+where $B(q;a,b)$ is the $q$ quantile of the beta distribution. Contrasts between arms on a proportion use the Mann--Whitney $U$ test across trials, with the rank-biserial correlation as the effect size:
 \begin{equation}
   r_{rb} = \frac{2U_1}{n_1 n_2} - 1,
   \label{eq:rrb}
@@ -235,7 +235,7 @@ where $U_1$ is the Mann--Whitney statistic of the first arm. A value of 1 means 
 
 \subsection{Multiple comparisons}
 
-All reported $p$-values form one family and are adjusted with the Holm--Bonferroni procedure \cite{holm1979}. With $m$ tests ordered so that $p_{(1)} \le \dots \le p_{(m)}$, the adjusted value of the $i$-th is
+All reported $p$-values form one family and are adjusted with the Holm--Bonferroni procedure. With $m$ tests ordered so that $p_{(1)} \le \dots \le p_{(m)}$, the adjusted value of the $i$-th is
 \begin{equation}
   \tilde{p}_{(i)} = \max_{j \le i}\ \min\!\left\{1,\ (m-j+1)\,p_{(j)}\right\}.
   \label{eq:holm}
@@ -244,7 +244,7 @@ This controls the family-wise error rate without assuming independence between t
 
 \section{Tools and Technologies}
 
-Table~\ref{tab:tools} lists the tools used in the study and the role each plays. All of them are open source. The choice of each was driven by the research design rather than by convenience. Node.js was chosen because its single-threaded event loop makes the placement of computation visible in latency \cite{nodejsdocs,davis2018sense}. Envoy and OPA were chosen because they are the most common sidecar and policy engine pair in zero-trust deployments and because Envoy exposes the fail-open setting as a single flag \cite{envoydocs,opaenvoy}. NGINX was chosen for the gateway because its request-rate limiter is simple, deterministic and widely deployed \cite{nginxdocs}. k6 was chosen because it supports open-loop, constant-arrival-rate load and custom metrics, which allow a per-risk confusion matrix to be written at the end of each run \cite{k6docs}. Docker Compose was chosen because it allows each arm to be started from one file with a different environment file \cite{dockercompose}.
+Table~\ref{tab:tools} lists the tools used in the study and the role each plays. All of them are open source. The choice of each was driven by the research design rather than by convenience. Node.js was chosen because its single-threaded event loop makes the placement of computation visible in latency. Envoy and OPA were chosen because they are the most common sidecar and policy engine pair in zero-trust deployments and because Envoy exposes the fail-open setting as a single flag. NGINX was chosen for the gateway because its request-rate limiter is simple, deterministic and widely deployed. k6 was chosen because it supports open-loop, constant-arrival-rate load and custom metrics, which allow a per-risk confusion matrix to be written at the end of each run. Docker Compose was chosen because it allows each arm to be started from one file with a different environment file.
 
 \begin{table}[t]
 \centering
@@ -285,7 +285,7 @@ Matplotlib & 3.7 & Figures\\
 
 \section{Project Structure}
 
-The testbed is organized as a single repository \cite{katha2026repo}. Fig.~\ref{fig:structure} shows its main folders and what each contains. The separation follows the request path: the application, the enforcement components, the load generator and the analysis each have their own folder, and the deployment files for each testbed are kept apart from the components they deploy. A Kubernetes and Istio variant of every arm is included in the repository for future work; the measurements reported in this thesis were all taken on the Docker Compose testbed.
+The testbed is organized as a single public repository (Appendix~\ref{app:repro}). Fig.~\ref{fig:structure} shows its main folders and what each contains. The separation follows the request path: the application, the enforcement components, the load generator and the analysis each have their own folder, and the deployment files for each testbed are kept apart from the components they deploy. A Kubernetes and Istio variant of every arm is included in the repository for future work; the measurements reported in this thesis were all taken on the Docker Compose testbed.
 
 \begin{figure}[t]
   \centering
@@ -307,6 +307,6 @@ Fig.~\ref{fig:pipeline} shows how raw result files become the numbers reported i
 
 \section{Reproducibility and Ethics}
 
-The study was designed to be repeatable. The calibration, rate-limit derivation, sweep and analysis are run in a fixed order by make targets, because the order matters: the reference load must be measured before it sets the limits, and the limits must be set before the sweep. The attack tokens are minted deterministically, the data set is synthetic and fixed, and each arm is one environment file. The testbed, the attack corpus and the analysis code are publicly available \cite{katha2026repo}.
+The study was designed to be repeatable. The calibration, rate-limit derivation, sweep and analysis are run in a fixed order by make targets, because the order matters: the reference load must be measured before it sets the limits, and the limits must be set before the sweep. The attack tokens are minted deterministically, the data set is synthetic and fixed, and each arm is one environment file. The testbed, the attack corpus and the analysis code are publicly available (Appendix~\ref{app:repro}).
 
 All attack traffic was directed at the study's own isolated deployment. No real financial data, personal data or third-party system was involved, and the corpus contains no working exploit against any external system. It contains only the malformed tokens and unauthorized requests needed to test the testbed's own enforcement.
